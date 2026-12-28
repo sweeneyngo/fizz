@@ -52,6 +52,8 @@ Private X links
   x more --source likes|bookmarks      read the next ten
   x list [--source likes|bookmarks]    list private post links
 X import history (Mac admin)
+  x refresh --confirm             replace membership from both feeds, keep history
+  x current                       list current posts including completed ones
   x check-bookmarks --confirm     verify owner and default page (52 cents reserved)
   x inbox [--status review]        interactive review with resume
   x schedule                      show daily discovery and verification

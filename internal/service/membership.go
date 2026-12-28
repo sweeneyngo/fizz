@@ -32,7 +32,7 @@ func (h *historyIndex) present(id string) {
 	}
 }
 func (h *historyIndex) inactive(r *HistoryRow) bool {
-	return r.Destination == "" && r.State != "skipped" && r.State != "expanded" && h.Misses["likes/"+r.Post] >= 2 && h.Misses["bookmarks/"+r.Post] >= 2
+	return (h.Current != nil || r.Sources != "") && h.currentSources(r) == ""
 }
 func (h *historyIndex) finishScan(src string, a *membershipScan) bool {
 	if len(a.Seen) == 0 {
@@ -59,6 +59,9 @@ func (h *historyIndex) finishScan(src string, a *membershipScan) bool {
 		}
 		k := src + "/" + id
 		h.Misses[k] = min(2, h.Misses[k]+1)
+		if h.Misses[k] == 2 {
+			h.removeSource(src, id)
+		}
 	}
 	return true
 }

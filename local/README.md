@@ -39,6 +39,12 @@ The original connect x, sync and list commands operate on generated fixtures onl
 
 ## Interactive review and optional daily checks
 
+Use `local/fizz admin x refresh --confirm` for a one-time membership check. This spends X credits and reads both feeds to the end. It accepts an explicit zero count. If a page fails, repeats a cursor, exceeds the budget or lacks a valid count, the previous membership stays in place. Use `--budget-cents N --day-limit N` to specify cumulative ceilings for this run. A refresh never downloads media, removes an Immich copy or enables scheduled checks.
+
+- `local/fizz admin x current` shows outcomes for current likes and bookmarks, including completed imports. One post can have several attachments.
+- `local/fizz admin x queue` shows only actionable entries. Before the first refresh it shows previously discovered links. Run another refresh after removing a like or bookmark. A partial sync can add new links but cannot establish absence.
+- `local/fizz admin x history` keeps decisions and all past sources. Add `--status inactive` to see entries absent from both feeds. A returning post keeps its original ID and decisions.
+
 Run `local/fizz admin x inbox` or add `--status review`. Type `o` to open the original in your Mac browser, `n` or `p` to move, `first` to reset your position, or `q` to save your place. Each filter resumes separately. Inspect reads metadata. Assess downloads for classification. Import and manual SFW or NSFW decisions can put an original in your Immich timeline. Retry can repeat the prior transfer. Each action asks for a separate yes. Skip changes only local history.
 
 After connecting and checking your use case and budget, opt in on a trusted Mac with these commands. Choose smaller limits as needed.
@@ -55,7 +61,7 @@ Daily checks run while awake and logged in. They catch up after sleep, reserve a
 
 If bookmarks seem incomplete, `local/fizz admin x check-bookmarks --confirm` checks the grant owner and reads the default page without filters. It reserves 52 cents for two requests, adds any returned links and never discards saved posts.
 
-Daily discovery stops at overlap. Every 14 days Fizz also follows pagination to check membership, one page every five minutes within budget. After two complete nonempty scans of each feed miss a post, pending items leave the queue. View them with `local/fizz admin x history --status inactive`. Either feed can restore them. Sources in history show where a post has ever appeared. Empty feeds, errors or loss of more than half the known links cannot establish absence. Feed visibility can change for other reasons, so absence cannot prove an unlike. Copies and decisions remain intact.
+Optional daily discovery stops at overlap. Every 14 days Fizz also follows pagination to check membership, one page every five minutes within budget. After two complete nonempty scans of each feed miss a post, pending items leave the queue. View them with `local/fizz admin x history --status inactive`. Either feed can restore them. Sources in history show where a post has ever appeared. Empty feeds, errors or loss of more than half the known links cannot establish absence. Feed visibility can change for other reasons, so absence cannot prove an unlike. Copies and decisions remain intact.
 
 ## Private X links
 

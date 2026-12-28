@@ -234,7 +234,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		if err != nil {
 			return out, err
 		}
-		h.discover("bookmarks", ids)
+		h.liveLinks("bookmarks", ids)
 		if x.write(tx, historyKey(actor, r.Owner), h) != nil {
 			return out, internal
 		}
@@ -288,7 +288,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 			return out, internal
 		}
 		for src, page := range pages {
-			h.discover(src, page.ids)
+			h.liveLinks(src, page.ids)
 			if _, exists := h.Next[src]; !exists || c.Value == "more" && h.Next[src] == r.Next[src] {
 				h.Next[src] = page.next
 			}

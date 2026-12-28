@@ -263,7 +263,7 @@ func (x *liveX) dailyFeed(tx *sql.Tx, r *xRecord, src string, t *dailyTask, now 
 			known = true
 		}
 	}
-	h.discover(src, ids)
+	h.liveLinks(src, ids)
 	t.Result = fmt.Sprintf("%d links returned, %d new posts", len(ids), fresh)
 	first := t.Cursor == ""
 	notice := ""

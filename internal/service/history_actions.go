@@ -37,7 +37,7 @@ func (s *Server) historyCommand(u *Account, c Command, out *Response) error {
 }
 func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord, h *historyIndex, ledger copyLedger) error {
 	switch c.Value {
-	case "inbox", "history", "detail", "review", "queue":
+	case "current", "inbox", "history", "detail", "review", "queue":
 		return h.report(c, out)
 	}
 	if !c.Confirm {
@@ -74,6 +74,9 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 	}
 	if u.Paused || r.Token.Access == "" {
 		return notConnected
+	}
+	if c.Value == "refresh" {
+		return s.x.refresh(u, c, r, h, out)
 	}
 	if c.Value == "backfill" {
 		return s.x.backfill(u, c, r, h, out)

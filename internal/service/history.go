@@ -15,7 +15,7 @@ import (
 
 func historyOp(op string) bool {
 	switch op {
-	case "inbox", "history", "queue", "review", "detail", "backfill", "inspect", "assess", "import", "retry", "resolve", "skip", "reopen":
+	case "refresh", "current", "inbox", "history", "queue", "review", "detail", "backfill", "inspect", "assess", "import", "retry", "resolve", "skip", "reopen":
 		return true
 	}
 	return false
@@ -24,6 +24,8 @@ func historyOp(op string) bool {
 // One sealed index per local and remote owner. Feed refreshes never replace
 // the older-page checkpoints. Only IDs, decisions and outcomes are retained.
 type historyIndex struct {
+	Current   map[string]string
+	Refreshed time.Time
 	Seeded    bool
 	Observed  map[string]time.Time
 	Misses    map[string]int
@@ -192,7 +194,23 @@ func (h *historyIndex) report(c Command, out *Response) error {
 		result.More["folders"] = len(h.Folders) > 0 || h.Next["folders"] != ""
 	}
 	var rows []HistoryRow
-	for _, r := range h.Rows {
+	live := c.Value == "current" || c.Value == "queue" || c.Value == "inbox" || c.Value == "review"
+	if live && h.Current != nil {
+		result.More = map[string]bool{}
+	}
+	if c.Value == "current" && h.Current == nil {
+		return errors.New("run x refresh --confirm first")
+	}
+	for _, original := range h.Rows {
+		copy := *original
+		r := &copy
+		r.CurrentSources = h.currentSources(original)
+		if live {
+			if h.inactive(original) {
+				continue
+			}
+			r.Sources = r.CurrentSources
+		}
 		if r.Key == "" {
 			result.Posts++
 			if strings.Contains(r.Sources, "likes") {
@@ -202,12 +220,6 @@ func (h *historyIndex) report(c Command, out *Response) error {
 				result.Bookmarks++
 			}
 		}
-		if h.inactive(r) {
-			copy := *r
-			copy.State = "inactive"
-			copy.Reason = "Absent from both feeds in two complete checks. Last state: " + r.State
-			r = &copy
-		}
 		if r.State != "expanded" {
 			result.Counts[r.State]++
 		}
@@ -216,7 +228,14 @@ func (h *historyIndex) report(c Command, out *Response) error {
 				continue
 			}
 		} else {
-			if r.State == "expanded" || c.Status != "" && c.Status != r.State || !strings.Contains(r.Sources, c.Source) {
+			if r.State == "expanded" || !strings.Contains(r.Sources, c.Source) {
+				continue
+			}
+			if c.Status == "inactive" {
+				if live || !h.inactive(r) {
+					continue
+				}
+			} else if c.Status != "" && c.Status != r.State {
 				continue
 			}
 			if c.Value == "review" && r.State != "review" {
@@ -291,6 +310,11 @@ func (h *historyIndex) report(c Command, out *Response) error {
 		result.Rows = rows[start:min(start+50, len(rows))]
 	}
 	var b strings.Builder
+	if live && h.Current != nil {
+		fmt.Fprintf(&b, "Current (last full refresh %s) · ", h.Refreshed.Local().Format(time.RFC3339))
+	} else if live {
+		b.WriteString("Saved links (run x refresh --confirm) · ")
+	}
 	fmt.Fprintf(&b, "%d unique posts · %d likes · %d bookmarks\n", result.Posts, result.Likes, result.Bookmarks)
 	var states []string
 	for state := range result.Counts {
@@ -302,6 +326,9 @@ func (h *historyIndex) report(c Command, out *Response) error {
 	}
 	b.WriteString("\n")
 	for _, source := range []string{"likes", "bookmarks"} {
+		if live && h.Current != nil {
+			break
+		}
 		status := "no next page returned"
 		if result.More[source] {
 			status = "more available"
@@ -321,6 +348,13 @@ func (h *historyIndex) report(c Command, out *Response) error {
 			label = ""
 		}
 		fmt.Fprintf(&b, "%s  %-12s %-16s %-12s %s\n", r.ID, r.State, r.Sources, r.Kind, strings.TrimSpace(label+" "+r.Destination+" "+r.Reason))
+		if c.Value == "detail" && h.Current != nil {
+			current := r.CurrentSources
+			if current == "" {
+				current = "none"
+			}
+			fmt.Fprintln(&b, "Current sources", current)
+		}
 		if c.Value == "detail" {
 			fmt.Fprintf(&b, "https://x.com/i/web/status/%s  media %s  attempts %d  %s\n", r.Post, r.Key, r.Attempts, r.Model)
 			if r.Risk != nil {

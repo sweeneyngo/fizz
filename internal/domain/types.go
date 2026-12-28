@@ -135,6 +135,7 @@ type HistoryEvent struct {
 	State, Reason string
 }
 type HistoryRow struct {
+	CurrentSources                                           string
 	Action                                                   string
 	Override                                                 Label
 	ID, Post, Key, Kind, State, Reason, Sources, Destination string
