@@ -54,7 +54,9 @@ func TestMembership(t *testing.T) {
 		t.Fatal("did not restore")
 	}
 }
-func TestDailyReads(t *testing.T) {
+func TestDailyReads(t *testing.T)        { testFeed(t, false) }
+func TestStaleContinuation(t *testing.T) { testFeed(t, true) }
+func testFeed(t *testing.T, stale bool) {
 	s, e := Open(filepath.Join(t.TempDir(), "daily.db"), false)
 	if e != nil {
 		t.Fatal(e)
@@ -77,7 +79,13 @@ func TestDailyReads(t *testing.T) {
 		}
 		switch req.URL.Path {
 		case "/2/users/11/liked_tweets":
-			if calls == 1 {
+			if stale && req.URL.Query().Get("pagination_token") != "" {
+				return 400, ""
+			}
+			if stale && calls > 6 {
+				return 200, `{"data":[{"id":"8"}],"meta":{}}`
+			}
+			if !stale && calls == 1 {
 				return 503, ""
 			}
 			if req.URL.Query().Get("pagination_token") == "" {
@@ -114,6 +122,17 @@ func TestDailyReads(t *testing.T) {
 	run(Command{Value: "schedule", Enabled: true, Confirm: true, BudgetCents: 24, DayLimit: 500})
 	for range 4 {
 		tick(0)
+	}
+	if stale {
+		run(Command{Value: "schedule", Enabled: true, Confirm: true, BudgetCents: 200, DayLimit: 500})
+		for _, delta := range []time.Duration{6 * time.Minute, 12 * time.Minute, time.Hour, 4 * time.Hour, 29 * time.Hour} {
+			tick(delta)
+		}
+		tick(29 * time.Hour)
+		if run(Command{Value: "history"}).History.Likes != 2 {
+			t.Fatal("never restarted from the head")
+		}
+		return
 	}
 	if calls != 2 || !strings.Contains(run(Command{Value: "schedule"}).Message, "Retry") {
 		t.Fatal(calls, run(Command{Value: "schedule"}).Message)

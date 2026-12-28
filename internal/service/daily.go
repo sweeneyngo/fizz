@@ -171,6 +171,13 @@ func (s *Server) DailyTick(now time.Time) (string, error) {
 			}
 			task.Result += ". Retry scheduled."
 		}
+		if task.Attempts >= 4 && task.Cursor != "" && errors.Is(e, contracts.ErrProvider) {
+			// A rejected continuation must not strand discovery. Forget partial
+			// absence evidence and retry from the first page tomorrow.
+			task.Cursor = ""
+			task.Scan = nil
+			task.Result += ". Restarting from the newest page next check."
+		}
 		if task.Attempts == 1 || task.Attempts == 4 {
 			notice = "A daily check needs attention. Run x schedule."
 		}
