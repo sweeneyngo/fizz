@@ -63,7 +63,26 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 		}
 		p.Origin = c.Source
 		p.Key = c.PersonalKey
-		if e := p.Create(api); e != nil {
+		if s.x != nil {
+			ledger, e := s.x.ledger(u)
+			if e != nil {
+				return e
+			}
+			for _, v := range ledger {
+				if p.Origin != v.Origin || p.Album != "" && (p.Album != v.Album || p.Owner != v.Owner) {
+					return errors.New("reconnect the original private Immich destination")
+				}
+				p.Album, p.Owner = v.Album, v.Owner
+			}
+		}
+		if p.Album != "" {
+			if _, e := p.Check(api); e != nil {
+				return e
+			}
+			if e := p.Permissions(api, false); e != nil {
+				return e
+			}
+		} else if e := p.Create(api); e != nil {
 			if p.Album != "" {
 				save()
 			}

@@ -138,24 +138,32 @@ type mediaCandidate struct {
 // Keep encrypted evidence separate from revocable credentials. Neither X nor
 // Immich disconnect should destroy the only map of copies requiring review.
 type xCopy struct {
-	Post, Author, Key, Owner, Origin, Album, Asset, Digest, Checksum string
-	Label                                                            Label
-	Model                                                            string
-	Verified                                                         bool
-	Checked, ActionSince                                             time.Time
-	Status                                                           string
+	XOwner, Post, Author, Key, Owner, Origin, Album, Asset, Digest, Checksum string
+	Label                                                                    Label
+	Model                                                                    string
+	Verified                                                                 bool
+	Checked, ActionSince                                                     time.Time
+	Status                                                                   string
 }
 type copyLedger map[string]*xCopy
+
+func (x *liveX) ledger(u *Account) (copyLedger, error) {
+	ledger := copyLedger{}
+	if err := x.read(u.tx, "media:"+u.User, &ledger); err != nil && err != sql.ErrNoRows {
+		return nil, internal
+	}
+	return ledger, nil
+}
 
 func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalRecord, api *contracts.Client) error {
 	if s.x == nil {
 		return notConnected
 	}
-	ledger := copyLedger{}
-	store := "media:" + u.User
-	if e := s.x.read(u.tx, store, &ledger); e != nil && e != sql.ErrNoRows {
-		return internal
+	ledger, e := s.x.ledger(u)
+	if e != nil {
+		return e
 	}
+	store := "media:" + u.User
 	p := &r.Connection
 	for _, v := range ledger {
 		if v.Owner != p.Owner || v.Origin != p.Origin || v.Album != p.Album {
@@ -174,6 +182,15 @@ func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalReco
 		out.Message = fmt.Sprintf("Verified %d Immich copies and labels (%d SFW, %d NSFW). No X requests.", len(ledger), counts[Safe], counts[Sensitive])
 		return nil
 	}
+	var record xRecord
+	if s.x.read(u.tx, u.User, &record) != nil || record.Token.Access == "" || record.Owner == "" {
+		return notConnected
+	}
+	for _, v := range ledger {
+		if v.XOwner != record.Owner {
+			return errors.New("reconnect the original X account for tracked media")
+		}
+	}
 	var err error
 	if c.Value == "x-reconcile" || c.Value == "x-long" {
 		err = s.reconcileX(u, out, ledger, p, api, c.Value == "x-long")
@@ -184,10 +201,6 @@ func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalReco
 		}
 		if !r.Tagging || s.model.Version() == providers.Version {
 			return errors.New("enable tagging and the local classifier first")
-		}
-		var record xRecord
-		if s.x.read(u.tx, u.User, &record) != nil || record.Token.Access == "" {
-			return notConnected
 		}
 		if candidate.owner != record.Owner || candidate.destination != [3]string{p.Origin, p.Owner, p.Album} {
 			return errors.New("account or destination changed, rescan")
@@ -270,7 +283,7 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		}
 		digest := sha1.Sum(data)
 		v = &xCopy{
-			Post: a.post.ID, Key: a.file.Key, Author: a.post.Author,
+			XOwner: a.owner, Post: a.post.ID, Key: a.file.Key, Author: a.post.Author,
 			Owner: p.Owner, Origin: p.Origin, Album: p.Album,
 			Digest: sum, Checksum: base64.StdEncoding.EncodeToString(digest[:]),
 			Model: f.Model, Label: f.Label, Checked: time.Now(),

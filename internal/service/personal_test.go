@@ -156,8 +156,10 @@ func TestPersonalDestination(t *testing.T) {
 		if s.x.write(tx, "admin", rec) != nil || s.x.write(tx, "client", "mock") != nil || tx.Commit() != nil {
 			t.Fatal("init")
 		}
+		calls := 0
 		state := "current"
 		s.x.transport = xTransport(func(r *http.Request) (int, string) {
+			calls++
 			if r.URL.Host == "pbs.twimg.com" {
 				return 200, string(data)
 			}
@@ -217,7 +219,24 @@ func TestPersonalDestination(t *testing.T) {
 			}
 		}
 		run("admin", pull, false)
+		run("admin", Command{Op: "personal", Value: "disconnect", Confirm: true}, true)
+		run("admin", connect, true)
+		if created != 1 {
+			t.Error("reconnect created a different album")
+		}
+		run("admin", Command{Op: "x", Value: "disconnect"}, true)
+		tx, _ = s.db.Begin()
+		rec.Owner = "99"
+		if s.x.write(tx, "admin", rec) != nil || tx.Commit() != nil {
+			t.Fatal("switch")
+		}
+		before := calls
+		run("admin", reconcile, false)
+		if calls != before {
+			t.Fatal("cross-account lookup")
+		}
 	})
+
 	run("admin", Command{Op: "personal", Value: "disconnect", Confirm: true}, true)
 	run("admin", Command{Op: "personal", Value: "status"}, false)
 }
