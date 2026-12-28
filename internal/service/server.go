@@ -19,6 +19,7 @@ import (
 )
 
 type Server struct {
+	x      *liveX
 	mu     sync.Mutex
 	db     *sql.DB
 	faults bool
@@ -124,6 +125,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	if s.x != nil && (r.URL.Path == "/callback" || strings.HasPrefix(r.URL.Path, "/x/")) {
+		s.xHTTP(w, r)
+		return
+	}
 	auth := r.Header.Get("Authorization")
 	if r.Method != "POST" || !strings.HasPrefix(auth, "Bearer ") || len(auth) != 71 {
 		http.Error(w, "login required", 401)
@@ -191,6 +196,12 @@ func (s *Server) execute(tx *sql.Tx, actor string, c Command) (Response, error) 
 	}
 	if c.User == "" || c.User == "me" {
 		c.User = actor
+	}
+	if c.Op == "x" {
+		if s.x == nil {
+			return out, errors.New("live X requires the local Mac server")
+		}
+		return s.x.command(tx, actor, c)
 	}
 	if c.Op == "sync" && c.All {
 		c.User = "all"

@@ -13,13 +13,21 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
 )
 
-const usage = `Fizz | generated source media
+const usage = `Fizz | generated media and private X links
+  x setup                       register public client ID locally
+  x connect --confirm           confirm X approved the use case and open browser
+  x status | x disconnect       inspect or remove local grant
+  x sync [--source likes|bookmarks]    read latest ten results per source
+  x more --source likes|bookmarks      read the next ten
+  x list [--source likes|bookmarks]    list private post links
+Generated test workflow
   login                         read one-time invite from stdin
   connect x|immich              disconnect x|immich
   config sync --source likes|bookmarks --enabled|--disabled
@@ -53,7 +61,7 @@ func parse(args []string) (c Command, j bool, e error) {
 	case "simulate":
 		c.Value = take()
 		c.ID = take()
-	case "config", "connect", "disconnect":
+	case "config", "connect", "disconnect", "x":
 		c.Value = take()
 	case "approve", "dismiss", "show", "retry":
 		c.ID = take()
@@ -127,7 +135,7 @@ func run(args []string) error {
 		return errors.New("invalid address")
 	}
 	req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(secret)))
-	client := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Timeout: 55 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, e := client.Do(req)
 	if e != nil {
 		return errors.New("cannot contact Fizz")
@@ -162,13 +170,34 @@ func run(args []string) error {
 	if json.Unmarshal(b, &out) != nil {
 		return errors.New("bad response")
 	}
+	if c.Op == "x" && c.Value == "connect" && out.Launch != "" {
+		if base != "http://127.0.0.1:18787" || !strings.HasPrefix(out.Launch, base+"/x/start?request=") {
+			return errors.New("unexpected OAuth destination")
+		}
+		if exec.Command("/usr/bin/open", out.Launch).Run() != nil {
+			return errors.New("cannot open default Mac browser")
+		}
+		fmt.Println("Authorize read-only access in the browser, then run x status and x sync.")
+		return nil
+	}
 	if j {
 		return json.NewEncoder(os.Stdout).Encode(out)
+	}
+	if out.Message != "" {
+		fmt.Println(out.Message)
+		return nil
+	}
+	if x := out.Live; x != nil {
+		fmt.Printf("X read-only  configured=%t connected=%t likes=%d bookmarks=%d more-likes=%t more-bookmarks=%t pages-today=%d\n", x.Configured, x.Connected, x.Likes, x.Bookmarks, x.MoreLikes, x.MoreBookmarks, x.PagesToday)
+		for _, i := range out.Items {
+			fmt.Printf("%s  likes=%t bookmarks=%t\n", i.URL, i.Sources["likes"], i.Sources["bookmarks"])
+		}
+		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	defer w.Flush()
 	for _, s := range out.Status {
-		fmt.Fprintf(w, "%s\tdestination=%s classifier=%s x=%t immich=%t paused=%t album=%s cleanup=%t delegate=%t refresh=%t poll=%t likes=%t bookmarks=%t\tassets=%d uploads=%d classified=%d removed=%d\n", s.User, s.Destination, s.Classifier, s.X, s.Immich, s.Paused, s.Album, s.Cleanup, s.Delegate, s.Refresh, s.Poll, s.Sources["likes"], s.Sources["bookmarks"], s.Assets, s.Uploads, s.Inferences, s.Removals)
+		fmt.Fprintf(w, "%s\tdestination=%s classifier=%s fixture-feed=%t immich=%t paused=%t album=%s cleanup=%t delegate=%t refresh=%t poll=%t likes=%t bookmarks=%t\tassets=%d uploads=%d classified=%d removed=%d\n", s.User, s.Destination, s.Classifier, s.X, s.Immich, s.Paused, s.Album, s.Cleanup, s.Delegate, s.Refresh, s.Poll, s.Sources["likes"], s.Sources["bookmarks"], s.Assets, s.Uploads, s.Inferences, s.Removals)
 	}
 	if len(out.Items) > 0 {
 		fmt.Fprintln(w, "OWNER\tPOST\tSTATE\tSOURCES\tFILES")
@@ -199,7 +228,11 @@ func run(args []string) error {
 		if c.Op == "list" || c.DryRun {
 			fmt.Println("No matches")
 		} else {
-			fmt.Println("OK")
+			if (c.Op == "connect" || c.Op == "disconnect") && c.Value == "x" {
+				fmt.Println("Generated feed only. Use x status for the live X connection.")
+			} else {
+				fmt.Println("OK")
+			}
 		}
 	}
 	return nil

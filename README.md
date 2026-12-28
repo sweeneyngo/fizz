@@ -2,7 +2,7 @@
 
 **V0 local build** · [Run the two-user CLI](RUNBOOK.md) · [Integration decisions and remaining gates](GATES.md)
 
-The Go server uses SQLite and generates its own test media. Use [local Immich on macOS](local/README.md) for real uploads to a separate test album. The Mac stack runs a local [MobileNetV2Mid classifier](GATES.md#classifier-decision). The X feed is simulated. The roadmap below is the original release brief. See the gate report for tested scope.
+The Go server uses SQLite and generates its own test media. Use [local Immich on macOS](local/README.md) for real uploads to a separate test album. The Mac stack runs a local [MobileNetV2Mid classifier](GATES.md#classifier-decision). The generated feed stays separate from [private read-only X sync](local/README.md#private-x-links). Live access requires confirmed use-case approval and user authorization. The roadmap below is the original release brief. See the gate report for tested scope.
 
 ## V0 release scope (latest owner decisions, December 27, 2026)
 

@@ -22,15 +22,19 @@ func NewVault(key []byte) (Vault, error) {
 	a, e := cipher.NewGCMWithRandomNonce(b)
 	return Vault{a}, e
 }
-func (v Vault) Seal(owner, provider string, t Tokens) []byte {
+func (v Vault) Seal(owner, provider string, t any) []byte {
 	b, _ := json.Marshal(t)
 	return v.aead.Seal(nil, nil, b, []byte(owner+"\x00"+provider))
 }
 func (v Vault) Open(owner, provider string, b []byte) (Tokens, error) {
-	p, e := v.aead.Open(nil, nil, b, []byte(owner+"\x00"+provider))
 	var t Tokens
-	if e != nil || json.Unmarshal(p, &t) != nil {
-		return Tokens{}, ErrAuth
+	err := v.Decode(owner, provider, b, &t)
+	return t, err
+}
+func (v Vault) Decode(owner, provider string, b []byte, target any) error {
+	p, e := v.aead.Open(nil, nil, b, []byte(owner+"\x00"+provider))
+	if e != nil || json.Unmarshal(p, target) != nil {
+		return ErrAuth
 	}
-	return t, nil
+	return nil
 }
