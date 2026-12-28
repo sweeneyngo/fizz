@@ -13,6 +13,7 @@ import (
 )
 
 var (
+	ErrTooLarge = errors.New("Immich or its proxy rejected the file size (HTTP 413)")
 	ErrCredits  = errors.New("X rejected the request for insufficient credits. Billing unchanged")
 	ErrAuth     = errors.New("provider authorization required")
 	ErrProvider = errors.New("provider rejected operation")
@@ -26,27 +27,33 @@ type Client struct {
 }
 
 func (c *Client) call(method, endpoint, kind, header, key string, body []byte, out any) error {
+	return c.do(method, endpoint, kind, header, key, bytes.NewReader(body), int64(len(body)), 10*time.Second, out)
+}
+func (c *Client) do(method, endpoint, kind, header, key string, body io.Reader, size int64, timeout time.Duration, out any) error {
 	if c.Transport == nil || key == "" {
 		return ErrAuth
 	}
 	if time.Now().Before(c.RetryAt) {
 		return ErrRate
 	}
-	req, e := http.NewRequest(method, endpoint, bytes.NewReader(body))
+	req, e := http.NewRequest(method, endpoint, body)
 	if e != nil {
 		return ErrProvider
 	}
+	req.ContentLength = size
 	req.Header.Set(header, key)
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
 	}
-	h := http.Client{Timeout: 10 * time.Second, Transport: c.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	h := http.Client{Timeout: timeout, Transport: c.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, e := h.Do(req)
 	if e != nil {
 		return ErrProvider
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
+	case 413:
+		return ErrTooLarge
 	case 402:
 		return ErrCredits
 	case 401, 403:

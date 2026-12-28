@@ -99,6 +99,6 @@ func main() {
 			}
 		}
 	}()
-	server := http.Server{Addr: *listen, Handler: s, ReadTimeout: 5 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 30 * time.Second}
+	server := http.Server{Addr: *listen, Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 8 * time.Minute, IdleTimeout: 30 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }

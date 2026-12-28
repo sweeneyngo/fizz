@@ -41,27 +41,29 @@ func batch(paths []string) error {
 }
 func sendFile(path string, j bool) error {
 	if path == "-" {
-		data, e := io.ReadAll(io.LimitReader(os.Stdin, MaxImport+1))
-		if e != nil || len(data) == 0 || len(data) > MaxImport {
-			return errors.New("expected 1 byte to 16 MiB on stdin")
-		}
-		return request(Command{Op: "import"}, j, data, nil)
+		return request(Command{Op: "import"}, j, &uploadInput{io.LimitReader(os.Stdin, MaxImport+1), -1}, nil)
 	}
 	info, e := os.Lstat(path)
 	if e != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > MaxImport {
-		return errors.New("choose a regular file up to 16 MiB")
+		return errors.New("choose a regular file up to 128 MiB")
 	}
 	f, e := os.Open(path)
 	if e != nil {
 		return errors.New("cannot open file")
 	}
 	defer f.Close()
-	data, e := io.ReadAll(io.LimitReader(f, MaxImport+1))
-	if e != nil || len(data) != int(info.Size()) {
+	opened, e := f.Stat()
+	if e != nil || !os.SameFile(info, opened) || info.Size() != opened.Size() {
 		return errors.New("file changed or unreadable")
 	}
-	return request(Command{Op: "import"}, j, data, nil)
+	return request(Command{Op: "import"}, j, &uploadInput{io.LimitReader(f, info.Size()), info.Size()}, nil)
 }
+
+type uploadInput struct {
+	reader io.Reader
+	size   int64
+}
+
 func report(items []*Item) {
 	done, queued, failed := 0, 0, 0
 	for _, i := range items {

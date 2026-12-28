@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"os"
 	"os/exec"
@@ -28,5 +29,26 @@ func TestResizedJPEG(t *testing.T) {
 	}
 	if d := Similarity(inspect(file), inspect(small)); d > 6 {
 		t.Fatal("resize missed", d)
+	}
+}
+
+func TestTailIndexMovie(t *testing.T) {
+	if _, e := exec.LookPath("ffmpeg"); e != nil {
+		t.Skip("requires ffmpeg")
+	}
+	help, _ := exec.Command("ffmpeg", "-hide_banner", "-h", "protocol=fd").CombinedOutput()
+	if !bytes.Contains(help, []byte("fd AVOptions")) {
+		t.Skip("requires FFmpeg fd support")
+	}
+	path := filepath.Join(t.TempDir(), "tail.mp4")
+	if exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=8:duration=2", "-c:v", "mpeg4", "-threads", "1", path).Run() != nil {
+		t.Fatal("generate MP4")
+	}
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = Inspect(Mock{}, b); e != nil {
+		t.Fatal("MP4 index at end", e)
 	}
 }

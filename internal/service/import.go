@@ -46,7 +46,7 @@ func (u *Account) limits(c Command) error {
 }
 func (s *Server) stage(u *Account, c Command, out *Response) error {
 	if u.Paused || len(c.Media) == 0 || len(c.Media) > MaxImport {
-		return errors.New("resume and provide a file up to 16 MiB")
+		return errors.New("resume and provide a file up to 128 MiB")
 	}
 	sum := providers.Sum(c.Media)
 	id := "m" + sum[:16]

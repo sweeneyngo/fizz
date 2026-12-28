@@ -22,7 +22,7 @@ import (
 )
 
 const usage = `Fizz | private media review
-  import FILE... [--json]       stage JPEG, PNG, GIF or MP4 (16 MiB each)
+  import FILE... [--json]       stage JPEG, PNG, GIF or MP4 (128 MiB each)
   list --source manual          show ID | rescore ID
   thresholds 5 90               set manual SFW ceiling and NSFW floor (%)
   label ID SFW|NSFW|reset       override or restore model decision
@@ -139,7 +139,7 @@ func run(args []string) error {
 	}
 	return request(c, j, nil, nil)
 }
-func request(c Command, j bool, media []byte, observe func([]*Item)) error {
+func request(c Command, j bool, media *uploadInput, observe func([]*Item)) error {
 	base := os.Getenv("FIZZ_URL")
 	if base == "" {
 		base = "http://127.0.0.1:8787"
@@ -181,17 +181,21 @@ func request(c Command, j bool, media []byte, observe func([]*Item)) error {
 	if e != nil || len(bytes.TrimSpace(secret)) != 64 {
 		return errors.New("invalid login")
 	}
-	body, _ := json.Marshal(c)
+	payload, _ := json.Marshal(c)
+	var body io.Reader = bytes.NewReader(payload)
 	if media != nil {
-		body = media
+		body = media.reader
 		endpoint = "/import"
 	}
-	req, e := http.NewRequest("POST", base+endpoint, bytes.NewReader(body))
+	req, e := http.NewRequest("POST", base+endpoint, body)
 	if e != nil {
 		return errors.New("invalid address")
 	}
+	if media != nil {
+		req.ContentLength = media.size
+	}
 	req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(secret)))
-	client := http.Client{Timeout: 55 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Timeout: 9 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, e := client.Do(req)
 	if e != nil {
 		return errors.New("cannot contact Fizz")

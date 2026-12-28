@@ -144,7 +144,11 @@ func (p *Personal) Send(c *Client, data []byte, asset *string) error {
 	fresh, duplicate := false, false
 	if *asset == "" {
 		var r struct{ ID, Status string }
-		if p.call(c, "POST", "/assets", ct, body, &r) != nil || !id.MatchString(r.ID) {
+		err := c.uploadBody(p.Origin+"/api", p.Key, ct, body, &r)
+		if errors.Is(err, ErrTooLarge) {
+			return err
+		}
+		if err != nil || !id.MatchString(r.ID) {
 			return errors.New("upload unconfirmed, check Immich timeline")
 		}
 		assetID = r.ID
