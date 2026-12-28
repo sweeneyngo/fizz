@@ -86,7 +86,7 @@ For a personal Immich identity check, run `local/fizz admin probe https://YOUR-H
 
 ## Private Fizz Test album
 
-On a trusted single-user Mac, the admin can connect one HTTPS Immich 4 account. In Account Settings → API Keys, create or edit a dedicated key. Clear **Select all** and check only the six individual permissions `user.read`, `album.create`, `album.read`, `albumAsset.create`, `asset.upload` and `asset.read`. These permissions extend beyond one album. Fizz pins the owner and newly created album ID. No sharing, tags, cleanup or scheduled uploads. The original appears in the Immich timeline, including any metadata and audio.
+On a trusted single-user Mac, the admin can connect one HTTPS Immich 4 account. In Account Settings → API Keys, create or edit a dedicated key. Clear **Select all** and check only the six individual permissions `user.read`, `album.create`, `album.read`, `albumAsset.create`, `asset.upload` and `asset.read`. These permissions extend beyond one album. Fizz pins the owner and newly created album ID. No sharing, cleanup or scheduled uploads. For optional tagging, add tag.read, tag.create and tag.asset. The original appears in the Immich timeline, including any metadata and audio.
 
 ```sh
 local/fizz admin personal connect https://YOUR-HOST --confirm
@@ -100,3 +100,10 @@ Use the hidden prompt on the Mac. The key goes to the loopback service and is st
 For an actual upload, use `local/fizz admin import FILE`, review with `local/fizz admin show ID`, correct the label if necessary and use `local/fizz admin personal upload ID --confirm`. Only one pending, labeled, unqueued import can be sent. Normal approve and queue commands still target local Artwork. An interrupted placement can leave an asset in the timeline. Retry the same command to reuse a recorded upload. If the upload response was lost, check Immich manually. Fizz will not adopt an unconfirmed duplicate.
 
 Run `local/fizz admin personal disconnect --confirm` to forget the connection, then revoke the key in Immich. This does not delete any remote media. Reconnecting creates a new album.
+
+
+### Personal labels
+
+Run `local/fizz admin personal tags --enabled --confirm` to apply the reviewed SFW or NSFW label on new personal uploads. Disable with `--disabled`. Immich grants tag access account-wide. Fizz checks the owner, private album membership, checksum and existing labels before assignment. It never removes a tag. A duplicate does not grant permission to label an existing library asset.
+
+If placement succeeds but tagging fails, the upload stays complete. Use `local/fizz admin personal tag ID --confirm` to retry only the label on a verified Fizz-created asset. A conflicting label needs manual review in Immich. Tags are metadata and do not hide photos.
