@@ -72,8 +72,8 @@ func main() {
 		}
 		if *listen == "127.0.0.1:18787" {
 			secret, e := os.ReadFile(*key)
-			if e != nil || s.EnableX(secret) != nil {
-				log.Fatal("cannot initialize encrypted X connections")
+			if e != nil || s.EnableX(secret) != nil || s.EnablePersonal(secret) != nil {
+				log.Fatal("cannot initialize encrypted connections")
 			}
 		}
 		*modelDir = filepath.Join(*dir, "model")

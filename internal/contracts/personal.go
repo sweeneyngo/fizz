@@ -1,0 +1,189 @@
+package contracts
+
+import (
+	"crypto/sha1" // Immich wire checksum
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"time"
+
+	"github.com/sweeneyngo/fizz/internal/domain"
+)
+
+const PersonalName = "Fizz Test"
+
+type Personal struct {
+	Origin, Key, Owner, Album string
+}
+type personalAlbum struct {
+	ID, AlbumName         string
+	Shared, HasSharedLink *bool
+	AlbumUsers            []struct {
+		Role string
+		User struct{ ID string }
+	}
+	AssetCount int
+}
+
+func (a personalAlbum) private(p *Personal) bool {
+	return id.MatchString(a.ID) && a.ID == p.Album && a.AlbumName == PersonalName && a.Shared != nil && !*a.Shared && a.HasSharedLink != nil && !*a.HasSharedLink && len(a.AlbumUsers) == 1 && a.AlbumUsers[0].Role == "owner" && a.AlbumUsers[0].User.ID == p.Owner
+}
+func ValidOrigin(origin string) bool {
+	u, e := url.Parse(origin)
+	return e == nil && u.Scheme == "https" && u.Hostname() != "" && origin == "https://"+u.Host && u.User == nil
+}
+func (p *Personal) call(c *Client, method, path, kind string, body []byte, out any) error {
+	if !ValidOrigin(p.Origin) {
+		return ErrAuth
+	}
+	return c.call(method, p.Origin+"/api"+path, kind, "x-api-key", p.Key, body, out)
+}
+func (p *Personal) get(c *Client, path string, out any) error {
+	return p.call(c, "GET", path, "", nil, out)
+}
+func (p *Personal) identity(c *Client) error {
+	if !ValidOrigin(p.Origin) || p.Key == "" {
+		return ErrAuth
+	}
+	var v struct{ Major int }
+	if c.call("GET", p.Origin+"/api/server/version", "", "Accept", "application/json", nil, &v) != nil || v.Major != 4 {
+		return errors.New("expected Immich 4, key not sent")
+	}
+	var me struct{ ID string }
+	if p.get(c, "/users/me", &me) != nil || !id.MatchString(me.ID) || p.Owner != "" && p.Owner != me.ID {
+		return errors.New("check user.read and account identity")
+	}
+	p.Owner = me.ID
+	return nil
+}
+func (p *Personal) Create(c *Client) error {
+	if p.Album != "" {
+		return errors.New("already connected")
+	}
+	if e := p.identity(c); e != nil {
+		return e
+	}
+	var key struct{ Permissions []string }
+	if p.get(c, "/api-keys/me", &key) != nil {
+		return errors.New("cannot verify API key permissions")
+	}
+	allowed := map[string]bool{"user.read": false, "album.create": false, "album.read": false, "albumAsset.create": false, "asset.upload": false, "asset.read": false}
+	for _, perm := range key.Permissions {
+		if _, ok := allowed[perm]; !ok {
+			return errors.New("use only the six Fizz Test permissions")
+		}
+		allowed[perm] = true
+	}
+	for perm, found := range allowed {
+		if !found {
+			return fmt.Errorf("missing permission %s", perm)
+		}
+	}
+	body, _ := json.Marshal(map[string]string{"albumName": PersonalName})
+	var a personalAlbum
+	if p.call(c, "POST", "/albums", "application/json", body, &a) != nil || !id.MatchString(a.ID) {
+		return errors.New("creation unconfirmed, check Immich before trying again")
+	}
+	p.Album = a.ID
+	if !a.private(p) {
+		return errors.New("album created but privacy or ownership unverified")
+	}
+	return nil
+}
+func (p *Personal) Check(c *Client) (int, error) {
+	if !id.MatchString(p.Owner) || !id.MatchString(p.Album) {
+		return 0, ErrAuth
+	}
+	if e := p.identity(c); e != nil {
+		return 0, e
+	}
+	var a personalAlbum
+	if p.get(c, "/albums/"+p.Album, &a) != nil || !a.private(p) {
+		return 0, errors.New("expected the original private Fizz Test album and owner")
+	}
+	return a.AssetCount, nil
+}
+func (p *Personal) member(c *Client, asset string) (bool, error) {
+	var list []struct{ ID string }
+	if e := p.get(c, "/albums?assetId="+asset, &list); e != nil {
+		return false, e
+	}
+	for _, a := range list {
+		if a.ID == p.Album {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Never place an existing library duplicate outside the dedicated album.
+// An interrupted upload can be resumed only with its recorded asset ID.
+func (p *Personal) Send(c *Client, data []byte, asset *string) error {
+	if len(data) == 0 || len(data) > domain.MaxImport {
+		return ErrProvider
+	}
+	if _, e := p.Check(c); e != nil {
+		return e
+	}
+	body, ct, kind, e := assetBody(data)
+	if e != nil {
+		return e
+	}
+	fresh := false
+	if *asset == "" {
+		var r struct{ ID, Status string }
+		if p.call(c, "POST", "/assets", ct, body, &r) != nil || !id.MatchString(r.ID) {
+			return errors.New("upload unconfirmed, check Immich timeline")
+		}
+		switch r.Status {
+		case "created":
+			fresh = true
+		case "duplicate":
+			ok, e := p.member(c, r.ID)
+			if e != nil || !ok {
+				return errors.New("existing asset outside Fizz Test left untouched")
+			}
+		default:
+			return ErrProvider
+		}
+		*asset = r.ID
+	}
+	if !id.MatchString(*asset) {
+		return ErrProvider
+	}
+	var a struct {
+		ID, OwnerID, Checksum, Type string
+		IsTrashed, IsOffline        *bool
+	}
+	sum := sha1.Sum(data)
+	if p.get(c, "/assets/"+*asset, &a) != nil || a.ID != *asset || a.OwnerID != p.Owner || a.Type != kind || a.IsTrashed == nil || *a.IsTrashed || a.IsOffline == nil || *a.IsOffline || a.Checksum != base64.StdEncoding.EncodeToString(sum[:]) {
+		return errors.New("cannot verify uploaded asset, check asset.read")
+	}
+	if _, e = p.Check(c); e != nil {
+		return e
+	}
+	if !fresh {
+		ok, e := p.member(c, *asset)
+		if e != nil || ok {
+			return e
+		}
+	}
+	add, _ := json.Marshal(map[string][]string{"ids": {*asset}})
+	var result []struct {
+		ID      string
+		Success bool
+	}
+	if p.call(c, "PUT", "/albums/"+p.Album+"/assets", "application/json", add, &result) != nil || len(result) != 1 || !result[0].Success || result[0].ID != *asset {
+		return errors.New("upload verified, placement unconfirmed. Check albumAsset.create and retry")
+	}
+	for _, d := range []time.Duration{0, 100 * time.Millisecond, 400 * time.Millisecond} {
+		time.Sleep(d)
+		if ok, e := p.member(c, *asset); e == nil && ok {
+			_, e = p.Check(c)
+			return e
+		}
+	}
+	return errors.New("album membership unverified, retry")
+}

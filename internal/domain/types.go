@@ -122,6 +122,7 @@ func (i *Item) Move(to State) bool {
 }
 
 type Command struct {
+	PersonalKey                                             string `json:",omitempty"`
 	Media                                                   []byte `json:"-"`
 	Op, User, ID, Source, Album, Status, Since, File, Value string
 	All, DryRun, Confirm, Enabled, Disabled                 bool

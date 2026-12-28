@@ -1,6 +1,6 @@
 # Fizz and Immich on one Mac
 
-This mode writes generated test media to a dedicated Immich 4.0.1 instance at http://127.0.0.1:12283. Keep that port and the Colima profile named fizz reserved for this stack. The Mac user controls both test logins. Never use this setup for a personal library or real multi-user hosting.
+This mode writes generated test media to a dedicated Immich 4.0.1 instance at http://127.0.0.1:12283. Keep that port and the Colima profile named fizz reserved for this stack. The Mac user controls both test logins. Keep Artwork isolated. The optional personal album below is a separate, explicit destination for one operator. Never use this stack for real multi-user hosting.
 
 ## Run
 
@@ -83,3 +83,20 @@ A matching SHA-256 reuses the item. A similar first frame suggests another impor
 Each approval shares the **original** with the shared Artwork album, including metadata and audio. Use approve instead of queue for immediate transfer with the same flags. One queued job per owner runs each minute with up to three retries after one, two and four minutes. The watcher prints changes and rings the terminal bell. Closing it leaves the server running. Use pause and resume to hold work, cancel ID to stop queued attempts, dismiss ID to release staged bytes, or retry ID with the same album and confirmation flags. Cancellation cannot undo an upload. No bulk approval of manual files. The default fixture server only supports review for imports.
 
 For a personal Immich identity check, run `local/fizz admin probe https://YOUR-HOST` with a user.read key entered at the hidden terminal prompt. This direct HTTPS check only reads the version and signed-in identity. It does not save the key or change the upload destination.
+
+## Private Fizz Test album
+
+On a trusted single-user Mac, the admin can connect one HTTPS Immich 4 account. Create a dedicated API key with exactly `user.read`, `album.create`, `album.read`, `albumAsset.create`, `asset.upload` and `asset.read`. These permissions extend beyond one album. Fizz pins the owner and newly created album ID. No sharing, tags, cleanup or scheduled uploads. The original appears in the Immich timeline, including any metadata and audio.
+
+```sh
+local/fizz admin personal connect https://YOUR-HOST --confirm
+local/fizz admin personal status
+local/fizz admin personal test --confirm
+local/fizz admin personal status
+```
+
+Use the hidden prompt on the Mac. The key goes to the loopback service and is stored encrypted with the server key. Protect that key separately from database backups. The connection command creates a new private album named Fizz Test. A timeout can leave an empty album, so check Immich before repeating setup. The test uploads a generated landscape PNG. Fizz verifies the returned owner, checksum, type, private album and membership. Repeating the test should leave the count unchanged. A matching asset outside the test album is left untouched.
+
+For an actual upload, use `local/fizz admin import FILE`, review with `local/fizz admin show ID`, correct the label if necessary and use `local/fizz admin personal upload ID --confirm`. Only one pending, labeled, unqueued import can be sent. Normal approve and queue commands still target local Artwork. An interrupted placement can leave an asset in the timeline. Retry the same command to reuse a recorded upload. If the upload response was lost, check Immich manually. Fizz will not adopt an unconfirmed duplicate.
+
+Run `local/fizz admin personal disconnect --confirm` to forget the connection, then revoke the key in Immich. This does not delete any remote media. Reconnecting creates a new album.

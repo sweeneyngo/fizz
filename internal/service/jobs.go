@@ -19,10 +19,11 @@ func (u *Account) destination() providers.Destination {
 }
 
 type Account struct {
-	tx     *sql.Tx
-	active string
-	remote *localimmich.Destination
-	Hashes map[string]string
+	PersonalSeal []byte `json:",omitempty"`
+	tx           *sql.Tx
+	active       string
+	remote       *localimmich.Destination
+	Hashes       map[string]string
 	Status
 	Feed     providers.Feed
 	Library  providers.Library
