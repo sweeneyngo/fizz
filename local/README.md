@@ -145,6 +145,18 @@ Each approval shares the **original** with the shared Artwork album, including m
 
 For a personal Immich identity check, run `local/fizz admin probe https://YOUR-HOST` with a user.read key entered at the hidden terminal prompt. This direct HTTPS check only reads the version and signed-in identity. It does not save the key or change the upload destination.
 
+## Switch from Fizz Test to the library
+
+Run these commands after connecting a personal account. The switch verifies each tracked X copy against its owner, checksum and tag before saving the new destination. Resolve unfinished uploads and any mismatches first.
+
+```sh
+local/fizz admin personal library --confirm
+local/fizz admin personal status
+local/fizz admin personal x-verify --confirm
+```
+
+The switch changes local tracking only. Existing originals and the test album stay in Immich. Future approved uploads go to the owner's library. The generated test upload command is disabled in this mode. After switching, album permissions are optional. Keep `user.read`, `asset.read`, `asset.upload` and, for tagging, `tag.read`, `tag.create` and `tag.asset`. Reconnecting with retained library copies verifies the original owner without creating an album. Check the tagging setting after reconnecting.
+
 ## Private Fizz Test album
 
 On a trusted single-user Mac, the admin can connect one HTTPS Immich 4 account. In Account Settings → API Keys, create or edit a dedicated key. Clear **Select all** and check only the six individual permissions `user.read`, `album.create`, `album.read`, `albumAsset.create`, `asset.upload` and `asset.read`. These permissions extend beyond one album. Fizz pins the owner and newly created album ID. No sharing, cleanup or scheduled uploads. For optional tagging, add tag.read, tag.create and tag.asset. The original appears in the Immich timeline, including any metadata and audio.

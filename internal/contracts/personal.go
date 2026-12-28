@@ -223,6 +223,10 @@ func (p *Personal) Permissions(c *Client, tags bool) error {
 	}
 	required := []string{"user.read", "album.create", "album.read", "albumAsset.create", "asset.upload", "asset.read"}
 	optional := []string{"tag.read", "tag.create", "tag.asset", "asset.download"}
+	if p.library {
+		optional = append(optional, "album.create", "album.read", "albumAsset.create")
+		required = []string{"user.read", "asset.upload", "asset.read"}
+	}
 	if tags {
 		required = append(required, optional[:3]...)
 	}

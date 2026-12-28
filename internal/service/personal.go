@@ -14,10 +14,11 @@ import (
 )
 
 type personalRecord struct {
-	Connection contracts.Personal
-	Pending    map[string]string
-	Tagging    bool
-	Checksums  map[string]string
+	LibraryOnly bool
+	Connection  contracts.Personal
+	Pending     map[string]string
+	Tagging     bool
+	Checksums   map[string]string
 }
 
 const personalPurpose = "private-immich-v1"
@@ -56,6 +57,9 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 	}
 	api := &contracts.Client{Transport: s.personalTransport}
 	p := &r.Connection
+	if r.LibraryOnly {
+		*p = *p.Library()
+	}
 	save := func() { u.PersonalSeal = s.personalVault.Seal(u.User, personalPurpose, r) }
 	if c.Value == "connect" {
 		if connected {
@@ -78,7 +82,11 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 				}
 			}
 		}
-		if p.Album != "" {
+		if p.Owner != "" && p.Album == "" {
+			r.LibraryOnly = true
+			*p = *p.Library()
+		}
+		if p.Album != "" || r.LibraryOnly {
 			if _, e := p.Check(api); e != nil {
 				return e
 			}
@@ -96,6 +104,39 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 		return errors.New("run personal connect first")
 	}
 	switch c.Value {
+	case "library":
+		if s.x == nil || len(r.Pending) > 0 {
+			return errors.New("finish pending uploads before switching to library tracking")
+		}
+		library := p.Library()
+		if _, e := library.Check(api); e != nil {
+			return e
+		}
+		if e := library.Permissions(api, r.Tagging); e != nil {
+			return e
+		}
+		ledger, e := s.x.ledger(u)
+		if e != nil {
+			return e
+		}
+		for _, v := range ledger {
+			if v.Owner != p.Owner || v.Origin != p.Origin || !v.Direct && v.Album != p.Album {
+				return errors.New("tracked destination mismatch")
+			}
+			if ok, err := library.VerifyLabel(api, v.Asset, v.Checksum, v.Label); err != nil || !ok {
+				return errors.New("could not verify all copies and labels, tracking unchanged")
+			}
+			v.Direct = true
+			v.Album = ""
+		}
+		if s.x.write(u.tx, "media:"+u.User, ledger) != nil {
+			return internal
+		}
+		s.x.candidates = nil
+		r.LibraryOnly = true
+		r.Connection = *library
+		save()
+		out.Message = fmt.Sprintf("Immich library tracking enabled. Verified %d copies and labels. No remote changes.", len(ledger))
 	case "x-import", "x-reconcile", "x-long", "x-verify":
 		return s.xTransfer(u, c, out, &r, api)
 	case "x-scan":
@@ -129,11 +170,18 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 		if e != nil {
 			return e
 		}
+		if p.IsLibrary() {
+			out.Message = fmt.Sprintf("Personal Immich library verified. No album. Tagging=%t", r.Tagging)
+			return nil
+		}
 		out.Message = fmt.Sprintf("Private Fizz Test album verified (%d assets) %s/albums/%s", n, p.Origin, p.Album) + fmt.Sprintf("  tagging=%t", r.Tagging)
 	case "test", "upload":
 		var data []byte
 		var i *Item
 		if c.Value == "test" {
+			if p.IsLibrary() {
+				return errors.New("test uploads require a test album")
+			}
 			data = providers.Fixture("landscape")
 		} else {
 			i = u.Queue[c.ID]
@@ -173,7 +221,11 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 			if !i.Move(Approved) || !i.Move(Verified) || !i.Move(Complete) {
 				return internal
 			}
-			i.URL = p.Origin + "/albums/" + p.Album
+			if p.IsLibrary() {
+				i.URL = p.Origin + "/photos/" + asset
+			} else {
+				i.URL = p.Origin + "/albums/" + p.Album
+			}
 			if created {
 				if r.Checksums == nil {
 					r.Checksums = map[string]string{}
@@ -187,17 +239,21 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 			}
 			if r.Tagging {
 				if !created {
-					out.Message = "Duplicate verified in Fizz Test. Existing tags left unchanged."
+					out.Message = "Duplicate verified in Immich. Existing tags left unchanged."
 					return nil
 				}
 				if err := applyTag(p, api, &r, i); err != nil {
 					return err
 				}
-				out.Message = fmt.Sprintf("Verified upload, private album and %s tag.", i.Files[0].Effective())
+				out.Message = fmt.Sprintf("Verified Immich upload and %s tag.", i.Files[0].Effective())
 				return nil
 			}
 		}
-		out.Message = "Original checksum and private Fizz Test membership verified."
+		if p.IsLibrary() {
+			out.Message = "Original checksum and library owner verified."
+		} else {
+			out.Message = "Original checksum and private Fizz Test membership verified."
+		}
 	default:
 		return errors.New("use personal connect, status, test, upload, tags, tag or disconnect")
 	}

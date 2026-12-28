@@ -33,7 +33,8 @@ const usage = `Fizz | private media review
   probe https://HOST            check personal Immich (hidden API key)
 Personal Immich (Mac admin)
   personal connect https://HOST --confirm   create private Fizz Test album
-  personal status                verify album privacy and owner
+  personal status                verify destination and owner
+  personal library --confirm     verify tracked copies and retire album tracking
   personal tags --enabled|--disabled --confirm  label new uploads
   personal tag ID --confirm      verify or retry a Fizz upload label
   personal x-scan --confirm --json    check saved posts, return short-lived attachment handles

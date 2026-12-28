@@ -224,6 +224,27 @@ func TestPersonalDestination(t *testing.T) {
 		if created != 1 {
 			t.Error("reconnect created a different album")
 		}
+		library := Command{Op: "personal", Value: "library"}
+		run("admin", library, false)
+		library.Confirm = true
+		tagged = false
+		run("admin", library, false)
+		if !strings.Contains(run("admin", Command{Op: "personal", Value: "status"}, true).Message, "Fizz Test") {
+			t.Fatal("failed change replaced connection")
+		}
+		tagged = true
+		run("admin", library, true)
+		run("admin", Command{Op: "personal", Value: "test", Confirm: true}, false)
+		if h := run("admin", Command{Op: "x", Value: "history"}, true).History; len(h.Rows) != 1 || h.Rows[0].Destination != "library" {
+			t.Fatal("old history destination")
+		}
+		placed = false
+		run("admin", Command{Op: "personal", Value: "x-verify", Confirm: true}, true)
+		run("admin", Command{Op: "personal", Value: "disconnect", Confirm: true}, true)
+		run("admin", connect, true)
+		if created != 1 || uploads != 2 || !strings.Contains(run("admin", Command{Op: "personal", Value: "status"}, true).Message, "library") {
+			t.Fatal("library tracking lost")
+		}
 		run("admin", Command{Op: "x", Value: "disconnect"}, true)
 		tx, _ = s.db.Begin()
 		rec.Owner = "99"

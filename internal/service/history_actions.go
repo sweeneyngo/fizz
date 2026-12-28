@@ -150,7 +150,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			return errors.New("destination changed")
 		}
 	}
-	if v := ledger[row.Post+"/"+row.Key]; v != nil && !v.Direct || row.Action == "pilot" {
+	if v := ledger[row.Post+"/"+row.Key]; !dest.LibraryOnly && (v != nil && !v.Direct || row.Action == "pilot") {
 		p = &dest.Connection
 	}
 	assess := row.Action == "assess"
