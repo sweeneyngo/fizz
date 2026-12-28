@@ -1,0 +1,25 @@
+name: fizz-owner
+services:
+  fizz:
+    image: fizz-owner:${FIZZ_TAG:-local}
+    build:
+      context: ..
+    entrypoint: ["fizz-host"]
+    environment:
+      FIZZ_CONTAINER: "1"
+      FIZZ_PUBLIC_URL: ${FIZZ_PUBLIC_URL:?set the public HTTPS origin}
+    ports:
+      - "127.0.0.1:${FIZZ_PORT:-18788}:8787"
+    volumes:
+      - ${FIZZ_STATE:?private state directory}/data:/data
+      - ${FIZZ_STATE}/keys/server.key:/run/secrets/server.key:ro
+    read_only: true
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:size=192m,mode=1777,nosuid,nodev,noexec
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"

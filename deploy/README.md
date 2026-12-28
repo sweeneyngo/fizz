@@ -1,0 +1,18 @@
+# Single-owner server
+
+The host image runs the Fizz review UI, the local classifier and the existing manual actions. It starts no scheduler, exposes no CLI endpoint and cannot enable a schedule. Only use a restored owner database. The Mac test instance and the hosted instance must not both operate on a connected account.
+
+## Network and authentication
+
+Set FIZZ_PUBLIC_URL to the exact HTTPS origin or that origin followed by /fizz/. Prefer an isolated hostname. Every script on a shared origin can potentially access the signed-in tab. Use a trusted TLS reverse proxy or tunnel, protect all routes with an owner-only access policy, preserve Host, Origin and the path, disable caching, and redact request headers, bodies and query strings from logs. Allow long responses for confirmed media requests. Never forward the Mac listener. The Compose port is loopback only.
+
+The login page returns a public three-minute request code and a separate random tab credential. Pair only a tab you personally opened. SSH to the server, enter the deploy directory and run the command shown on that tab. The container CLI sends the code over a private Unix socket. Entering a code does not by itself grant the holder access. The browser must hold the matching tab credential. One owner tab at a time, up to 12 hours. Pairing another tab or restarting revokes the previous grant. Shift+Escape locks the current tab. Only add --thumbnails to permit automatic current thumbnail reads. Open #usage directly for a local-only check.
+
+## Install and recover
+
+1. Build the image with Docker Compose from this directory. Use a private environment file outside the repository or exported variables. Set FIZZ_PUBLIC_URL, FIZZ_STATE (absolute path outside the repository), and optionally FIZZ_TAG (release revision) and FIZZ_PORT (default 18788).
+2. Prepare private data, keys and backups directories below FIZZ_STATE, accessible to the container user 10001. Use mode 0700 for directories and 0600 for files. Keep the recovery key separate from the database and restrict access to Docker.
+3. Follow the [owner recovery procedure](../RUNBOOK.md#private-owner-recovery). The image includes fizz-backup. Restore offline with a new runtime key at keys/server.key and a fresh data/owner.db. The live app only mounts the data directory and runtime key. Do not reuse the deployment recovery key for online credentials. Keep the source archive and migration key protected separately.
+4. From deploy, run `docker compose up -d --build`. Check the public URL through the trusted gateway. Verify unauthenticated API requests are denied, pair, compare Usage and History with the last source snapshot, then confirm the queue and the import confirmation dialog without submitting it. No X grant changes are required to use a working refresh token. The host has no OAuth setup routes. Reauthorization requires the Mac workflow if the grant expires.
+5. Place a dedicated archive key at keys/recovery.key. Export FIZZ_STATE and FIZZ_TAG into the shell and run `./owner-backup` for an encrypted snapshot and an isolated temporary restore. The script uses the installed image and does not contact X or Immich. No timers are installed. Protect recovery material separately. A single server does not cover host loss.
+6. To recover, stop the service, retain its state, restore into a fresh directory and key, point Compose to that directory and repeat the checks. Never resume the older instance blindly after token rotation or an import. This backup protects Fizz state. Use Immich's own backup process for original files.

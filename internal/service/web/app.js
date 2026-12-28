@@ -264,7 +264,9 @@ async function pair() {
   sessionStorage.tab = result.key;
   const command = () => {
     $("code").textContent =
-      "~/code/personal/fizz/local/fizz admin ui " +
+      (result.hosted
+        ? "docker compose exec fizz fizz-host pair "
+        : "~/code/personal/fizz/local/fizz admin ui ") +
       result.code +
       ($("thumbs").checked ? " --thumbnails" : "");
   };
