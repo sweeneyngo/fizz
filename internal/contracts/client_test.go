@@ -236,3 +236,37 @@ func TestReadOnlyScopeEnforcement(t *testing.T) {
 		}
 	}
 }
+
+func TestProbe(t *testing.T) {
+	n := 0
+	rt := fake(func(r *http.Request) (int, string) {
+		n++
+		if r.Method != "GET" || r.URL.Host != "example.invalid" {
+			t.Fatal("unexpected request")
+		}
+		if r.URL.Path == "/api/server/version" && r.Header.Get("x-api-key") == "" {
+			return 200, `{"major":4}`
+		}
+		if r.URL.Path == "/api/users/me" && r.Header.Get("x-api-key") == "test" {
+			return 200, `{"id":"me"}`
+		}
+		t.Fatal("unexpected path or auth")
+		return 500, ""
+	})
+	for _, bad := range []string{"http://example.invalid", "https://other@example.invalid", "https://example.invalid/path"} {
+		if _, e := Probe(rt, bad, "test"); e == nil {
+			t.Fatal("unsafe URL")
+		}
+	}
+	if v, e := Probe(rt, "https://example.invalid", "test"); e != nil || v != "4.0.0" || n != 2 {
+		t.Fatal(v, e)
+	}
+	if _, e := Probe(fake(func(r *http.Request) (int, string) {
+		if r.Header.Get("x-api-key") != "" {
+			t.Fatal("leak")
+		}
+		return 502, ""
+	}), "https://example.invalid", "test"); e == nil {
+		t.Fatal("accepted gateway error")
+	}
+}

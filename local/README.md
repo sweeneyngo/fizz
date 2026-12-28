@@ -58,3 +58,28 @@ X authorization requests tweet.read, users.read, offline.access, like.read and b
 Sync fetches a recent window of up to ten posts per source. Use `--source likes` or `--source bookmarks` to narrow a sync or list. `x more --source bookmarks` reads the next page. Refreshing a source replaces its window, including previously paged results. A failed combined sync preserves both prior windows. The list merges overlaps and shows links only. Avoid sharing its output. CLI JSON is available with `--json`.
 
 Reads can consume existing X credits. Fizz limits each user to ten feed page attempts per UTC day. Fizz also stops at 100 estimated US cents per owner per UTC month. It reserves one cent per authorization attempt and six cents per requested page, including a possible identity check. This conservative local meter is separate from the X invoice. It does not change or guarantee provider billing limits. There is no automatic credit purchase. Rate limits pause new requests until the provider retry time. Use `local/fizz admin pause` to pause fetching or `local/fizz admin x disconnect` to clear the local X grant and links. Remove Fizz in X's connected-app settings to revoke the provider grant.
+
+## Manual imports
+
+Install FFmpeg for GIF and MP4 support. In Terminal, type the import command followed by a space and drag selected files onto the window. Use media you have permission to process and share. These examples use the test admin.
+
+```sh
+local/fizz admin immich-check
+local/fizz admin import photo.jpg another.png animation.gif clip.mp4
+local/fizz admin list --source manual
+local/fizz admin show ID
+local/fizz admin thresholds 5 90
+local/fizz admin label ID SFW
+local/fizz admin label ID reset
+local/fizz admin rescore ID
+local/fizz admin queue ID --album Artwork --confirm
+local/fizz admin jobs --watch
+```
+
+Replace ID with the returned item ID. Imports are separate from X, fixture cleanup and delegate access. The client sends original bytes to the configured Fizz server. The private SQLite database holds staged originals **unencrypted** until completion or dismissal. Protect its volume and backups. Linked metadata stays in the queue. Each file is limited to 16 MiB, each owner to 512 MiB staged. JPEG and PNG stills support up to 24 megapixels and 8192 pixels per side. Use fast-start MP4s for pipe decoding. Scores for GIFs and clips cover up to 32 decoded frames. Longer sequences and unavailable models need manual review. The classifier only considers visuals. Check audio and embedded metadata yourself before sharing.
+
+A matching SHA-256 reuses the item. A similar first frame suggests another import to check, never an automatic merge. Review pending manual scores at or below the first percentage as SFW and at or above the second as NSFW. Values between them need a decision. Threshold changes preserve overrides and queued decisions. Use label with SFW, NSFW or reset. A score is a model estimate, not a guarantee.
+
+Each approval shares the **original** with the shared Artwork album, including metadata and audio. Use approve instead of queue for immediate transfer with the same flags. One queued job per owner runs each minute with up to three retries after one, two and four minutes. The watcher prints changes and rings the terminal bell. Closing it leaves the server running. Use pause and resume to hold work, cancel ID to stop queued attempts, dismiss ID to release staged bytes, or retry ID with the same album and confirmation flags. Cancellation cannot undo an upload. No bulk approval of manual files. The default fixture server only supports review for imports.
+
+For a personal Immich identity check, run `local/fizz admin probe https://YOUR-HOST` with a user.read key entered at the hidden terminal prompt. This direct HTTPS check only reads the version and signed-in identity. It does not save the key or change the upload destination.

@@ -61,7 +61,7 @@ func (m *Immich) Check() error {
 	return ErrAuth
 }
 func (m *Immich) Upload(owner string, data []byte) (string, error) {
-	if owner != m.Owner || m.Check() != nil || len(data) == 0 || len(data) > 1<<20 {
+	if owner != m.Owner || m.Check() != nil || len(data) == 0 || len(data) > MaxImport {
 		return "", ErrAuth
 	}
 	var buf bytes.Buffer
@@ -74,6 +74,8 @@ func (m *Immich) Upload(owner string, data []byte) (string, error) {
 	switch {
 	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):
 		name = "fixture.png"
+	case bytes.HasPrefix(data, []byte{255, 216, 255}):
+		name = "import.jpg"
 	case bytes.HasPrefix(data, []byte("GIF89a")), bytes.HasPrefix(data, []byte("GIF87a")):
 		name = "fixture.gif"
 	case len(data) >= 12 && string(data[4:8]) == "ftyp":

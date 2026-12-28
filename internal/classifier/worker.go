@@ -86,6 +86,7 @@ func decision(p float64) (domain.Result, error) {
 	if math.IsNaN(p) || p < 0 || p > 1 {
 		return r, unavailable
 	}
+	r.Risk = &p
 	r.Confidence = math.Max(p, 1-p)
 	switch {
 	case p <= 0.05:

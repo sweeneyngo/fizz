@@ -45,9 +45,11 @@ func setting(u *Account, c Command) error {
 		if c.Enabled && (c.Album != providers.Album || !c.Confirm) {
 			return errors.New("confirm --album Artwork --confirm")
 		}
-		u.Album = ""
 		if c.Enabled {
 			u.Album = c.Album
+		} else {
+			u.Album = ""
+			u.cancelJobs()
 		}
 	default:
 		return errors.New("unknown setting")
@@ -69,11 +71,34 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 	if c.DryRun && c.Op != "approve" {
 		return errors.New("dry run requires approve")
 	}
-	if c.Source != "" && c.Source != "likes" && c.Source != "bookmarks" {
+	if c.Source != "" && c.Source != "likes" && c.Source != "bookmarks" && !(c.Op == "list" && c.Source == "manual") {
 		return errors.New("unknown source")
 	}
 	i := u.Queue[c.ID]
+	if i != nil && i.Import != nil && !owner {
+		i = nil
+	}
+	if i != nil && i.Import != nil {
+		if c.All {
+			return errors.New("owner only, select one import")
+		}
+		return s.manual(u, i, c, out)
+	}
 	switch c.Op {
+	case "import":
+		return s.stage(u, c, out)
+	case "jobs":
+		jobs(u, out)
+	case "thresholds":
+		if e := u.limits(c); e != nil {
+			return e
+		}
+		out.Status = append(out.Status, u.Status)
+	case "immich-check":
+		if u.remote == nil || u.remote.Check() != nil {
+			return errors.New("local Immich identity or album check failed")
+		}
+		out.Message = "Local Immich identity and shared Artwork access verified"
 	case "connect", "disconnect":
 		on := c.Op == "connect"
 		switch c.Value {
@@ -92,6 +117,7 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 			u.Immich = on
 			if !on {
 				u.Album = ""
+				u.cancelJobs()
 			}
 		default:
 			return errors.New("choose x or immich")
@@ -238,6 +264,9 @@ func selected(u *Account, c Command, out *Response, actor string) error {
 	sort.Strings(ids)
 	for _, id := range ids {
 		i := u.Queue[id]
+		if i.Import != nil && (bulk || actor != u.User) {
+			continue
+		}
 		if c.Source != "" && !i.Sources[c.Source] || c.Status != "" && string(i.State) != c.Status || i.Date.Before(since) {
 			continue
 		}

@@ -35,6 +35,7 @@ func Open(path string, faults bool) (*Server, error) {
 	db.SetMaxOpenConns(1)
 	_, e = db.Exec(`CREATE TABLE IF NOT EXISTS users(
  name TEXT PRIMARY KEY, invite BLOB, session BLOB, expires INTEGER, data BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS staged(owner TEXT,id TEXT,body BLOB NOT NULL,PRIMARY KEY(owner,id));
  CREATE TABLE IF NOT EXISTS audit(at INTEGER,actor TEXT,subject TEXT,op TEXT,item TEXT,success INTEGER);`)
 	if e != nil {
 		db.Close()
@@ -85,6 +86,7 @@ func (s *Server) Bind(c *localimmich.Config) error {
 }
 func (s *Server) UseClassifier(c providers.Classifier) { s.model = c }
 func (s *Server) prepare(u *Account) {
+	u.thresholds()
 	u.Feed.Local = s.local != nil
 	u.active = s.model.Version()
 	for _, i := range u.Queue {
@@ -97,6 +99,10 @@ func (s *Server) prepare(u *Account) {
 					i.Move(Pending)
 					i.CleanupSources = nil
 					i.Error = "classifier changed, sync and review before approval"
+				}
+				if i.Import != nil {
+					i.Import.Queued = false
+					i.Error = "model changed, rescore and review"
 				}
 				i.Files[n].Result = Result{Label: Review, Model: u.active}
 			}
@@ -152,15 +158,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, t)
 		return
 	}
-	if r.URL.Path != "/command" {
+	if r.URL.Path != "/command" && r.URL.Path != "/import" {
 		http.NotFound(w, r)
-		return
-	}
-	var c Command
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
-		http.Error(w, "bad command", 400)
 		return
 	}
 	tx, e := s.db.Begin()
@@ -173,6 +172,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if tx.QueryRow("SELECT name FROM users WHERE session=? AND expires>?", hash, now).Scan(&actor) != nil {
 		http.Error(w, "login required", 401)
 		return
+	}
+	var c Command
+	if r.URL.Path == "/import" {
+		c.Op = "import"
+		c.Media, e = io.ReadAll(http.MaxBytesReader(w, r.Body, MaxImport))
+		if e != nil {
+			http.Error(w, "invalid upload or over 16 MiB", 400)
+			return
+		}
+	} else {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
+			http.Error(w, "bad command", 400)
+			return
+		}
 	}
 	out, err := s.execute(tx, actor, c)
 	if errors.Is(err, internal) || tx.Commit() != nil {
@@ -232,13 +247,7 @@ func (s *Server) execute(tx *sql.Tx, actor string, c Command) (Response, error) 
 			}
 			return out, errors.New("access denied")
 		}
-		if s.local != nil {
-			if u.Hashes == nil {
-				u.Hashes = map[string]string{}
-			}
-			u.remote = s.local.Destination(name, &u.Uploads, u.Hashes)
-		}
-		s.prepare(&u)
+		s.attach(tx, &u)
 		err := s.command(&u, actor, c, &out)
 		if !c.DryRun {
 			data, e = json.Marshal(u)
@@ -264,9 +273,19 @@ func (s *Server) execute(tx *sql.Tx, actor string, c Command) (Response, error) 
 	}
 	return out, nil
 }
+func (s *Server) attach(tx *sql.Tx, u *Account) {
+	u.tx = tx
+	if s.local != nil {
+		if u.Hashes == nil {
+			u.Hashes = map[string]string{}
+		}
+		u.remote = s.local.Destination(u.User, &u.Uploads, u.Hashes)
+	}
+	s.prepare(u)
+}
 func audited(op string) bool {
 	switch op {
-	case "connect", "disconnect", "config", "sync", "approve", "dismiss", "retry", "label", "pause", "resume", "reconcile":
+	case "import", "rescore", "thresholds", "queue", "cancel", "connect", "disconnect", "config", "sync", "approve", "dismiss", "retry", "label", "pause", "resume", "reconcile":
 		return true
 	}
 	return false
@@ -299,13 +318,18 @@ func (s *Server) tickUser(name string, now time.Time) error {
 	if e != nil || json.Unmarshal(b, &u) != nil {
 		return internal
 	}
-	if !u.X || u.Paused {
+	if u.Paused {
 		return nil
 	}
 	before, _ := json.Marshal(u)
-	s.prepare(&u)
-	u.reconcile()
-	if u.Poll && now.Sub(u.LastSync) >= time.Hour {
+	s.attach(tx, &u)
+	if e := u.work(now); e != nil {
+		return e
+	}
+	if u.X {
+		u.reconcile()
+	}
+	if u.X && u.Poll && now.Sub(u.LastSync) >= time.Hour {
 		if e = u.discover(&u.Feed, s.model); e != nil {
 			return e
 		}
