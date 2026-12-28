@@ -109,7 +109,7 @@ func (s *Server) finishX(f *authorization, state, code string) error {
 		return internal
 	}
 	record.Budget.rollover(time.Now())
-	if record.Budget.ReservedCents >= maxCents {
+	if record.Budget.ReservedCents >= record.monthly() {
 		return exhausted
 	}
 	if time.Now().Before(record.RetryAt) {

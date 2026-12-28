@@ -13,7 +13,7 @@ local/fizz admin list
 local/fizz member show 107
 ```
 
-Use `local/stack stop` to stop Fizz and its VM. Use `local/stack start` after logout or reboot. Install rebuilds the binaries and restarts Fizz. It keeps existing sessions and settings. No login item is installed.
+Use `local/stack stop` to stop Fizz and its VM. Use `local/stack start` after logout or reboot. Install rebuilds the binaries and restarts Fizz. It keeps existing sessions and settings. Login startup is optional.
 
 Open Immich with **fizz-admin@example.com** or **fizz-member@example.com**. Run `local/fizz password admin` or `local/fizz password member` to copy the corresponding random password to your Mac clipboard. Paste it in Immich, then clear your clipboard. Look for Artwork under Albums. The admin owns it and the member is an editor.
 
@@ -37,9 +37,29 @@ The stack uses a dedicated VM, named Docker volumes and no Mac folder mounts. Da
 
 The original connect x, sync and list commands operate on generated fixtures only. The server uses the [Immich Compose release](https://github.com/immich-app/immich/releases/tag/v4.0.1) images without the optional ML container.
 
+## Interactive review and optional daily checks
+
+Run `local/fizz admin x inbox` or add `--status review`. Type `o` to open the original in your Mac browser, `n` or `p` to move, `first` to reset your position, or `q` to save your place. Each filter resumes separately. Inspect reads metadata. Assess downloads for classification. Import and manual SFW or NSFW decisions can put an original in your Immich timeline. Retry can repeat the prior transfer. Each action asks for a separate yes. Skip changes only local history.
+
+After connecting and checking your use case and budget, opt in on a trusted Mac with these commands. Choose smaller limits as needed.
+
+```sh
+local/stack login-on
+local/fizz admin x schedule --enabled --budget-cents 1000 --day-limit 500 --confirm
+local/fizz admin x schedule
+```
+
+The per-user login agent starts the loopback server without starting the test VM. Use `local/stack login-status` to check it. Use `local/stack login-off` to remove startup while keeping the current process running. Use `local/fizz admin x schedule --disabled --confirm` to stop scheduled reads.
+
+Daily checks run while awake and logged in. They catch up after sleep, reserve against the same UTC limits as manual requests, and check up to 20 tracked source posts and their Immich copies per day, oldest first. The daily counter counts feed pages and lookup batches. OAuth requests are separate. Scheduled checks cannot download media or import files. Transient X errors retry after 5 minutes, 30 minutes and 2 hours subject to provider cooldown. Mac notifications show counts only, subject to OS permissions.
+
+If bookmarks seem incomplete, `local/fizz admin x check-bookmarks --confirm` checks the grant owner and reads the default page without filters. It reserves 52 cents for two requests, adds any returned links and never discards saved posts.
+
+Daily discovery stops at overlap. Every 14 days Fizz also follows pagination to check membership, one page every five minutes within budget. After two complete nonempty scans of each feed miss a post, pending items leave the queue. View them with `local/fizz admin x history --status inactive`. Either feed can restore them. Sources in history show where a post has ever appeared. Empty feeds, errors or loss of more than half the known links cannot establish absence. Feed visibility can change for other reasons, so absence cannot prove an unlike. Copies and decisions remain intact.
+
 ## Private X links
 
-The Mac server on port 18787 has a separate X queue. Sync saves links only. The separate personal media commands below require explicit confirmation. X reads only run on explicit requests by the account owner. No background polling, delegated reads, unlikes, bookmark removals or billing changes. The original fixture commands do not affect this connection.
+The Mac server on port 18787 has a separate X queue. Sync saves links only. The separate personal media commands below require explicit confirmation. Owners can request reads or opt into daily checks. No delegated reads, unlikes, bookmark removals or billing changes. The original fixture commands do not affect this connection.
 
 For a fresh installation, configure a native public OAuth 2.0 client with the exact callback `http://127.0.0.1:18787/callback`. Run `local/fizz admin x setup` and enter only the client ID in the three-minute local form. No client secret is used. The encrypted client registration survives restarts. Check it with `local/fizz admin x status`.
 
@@ -57,7 +77,7 @@ X authorization requests tweet.read, users.read, offline.access, like.read and b
 
 Sync fetches a recent window of up to ten posts per source. Use `--source likes` or `--source bookmarks` to narrow a sync or list. `x more --source bookmarks` reads the next page. Refreshing a source replaces its window, including previously paged results. A failed combined sync preserves both prior windows. The list merges overlaps and shows links only. Avoid sharing its output. CLI JSON is available with `--json`.
 
-Reads can consume existing X credits. Fizz limits each user to ten total feed pages and metadata lookups per UTC day. Fizz also stops at 100 estimated US cents per owner per UTC month. It reserves one cent per authorization attempt and six cents per requested page, including a possible identity check. This conservative local meter is separate from the X invoice. It does not change or guarantee provider billing limits. There is no automatic credit purchase. Rate limits pause new requests until the provider retry time. Use `local/fizz admin pause` to pause fetching or `local/fizz admin x disconnect` to clear the local X grant and links. Remove Fizz in X's connected-app settings to revoke the provider grant.
+Reads can consume existing X credits. By default Fizz limits each user to ten total feed pages and metadata lookups per UTC day. Fizz also stops at 100 estimated US cents per owner per UTC month. It reserves one cent per authorization attempt and six cents per requested page, including a possible identity check. This conservative local meter is separate from the X invoice. It does not change or guarantee provider billing limits. There is no automatic credit purchase. Rate limits pause new requests until the provider retry time. Use `local/fizz admin pause` to pause fetching or `local/fizz admin x disconnect` to clear the local X grant and links. Remove Fizz in X's connected-app settings to revoke the provider grant.
 
 ## History and individual library imports
 
@@ -75,7 +95,7 @@ local/fizz admin x detail ID
 Each page shows up to 50 entries. IDs stay stable across restarts. Detail includes a private source link, attachment key, attempts, model score and event times. Keep JSON output private. The summary counts unique posts separately from attachment outcomes. The same post in both feeds has one entry with both sources. An inspected post with several files has one row per attachment. A post without eligible media keeps its reason.
 
 - Use `x backfill --source likes --confirm` or `x backfill --source bookmarks --confirm` for one older page of IDs. Repeat until no next page is returned. `--source folders` lists folder IDs and advances one folder page at a time without storing folder names. Use `--restart` once to start that feed again. A failed page keeps the last checkpoint. A fresh sync never discards history. Results represent what the API returned, and do not guarantee full account coverage.
-- Backfill defaults to at most 100 links per page. Use `--page-size 10` for smaller pages. The default local monthly reserve cap is 100 cents and the daily limit is 10 reads. For a confirmed history request, personal x-reconcile or personal x-long, `--budget-cents N --day-limit N` sets cumulative ceilings up to 1000 cents and 50 reads. Both include previous reservations. These flags do not change X billing. A reservation assumes standard rates and may exceed actual charges.
+- Backfill defaults to at most 100 links per page. Use `--page-size 10` for smaller pages. The default local monthly reserve cap is 100 cents and the daily limit is 10 reads. For a confirmed history request, personal x-reconcile or personal x-long, `--budget-cents N --day-limit N` sets cumulative ceilings up to 1000 cents and 500 reads. Both include previous reservations. These flags do not change X billing. A reservation assumes standard rates and may exceed actual charges.
 - `x inspect ID --confirm` looks up metadata for one indexed post. Without an ID it checks the current live window of up to 20 posts. This creates pending attachment rows without downloading media. Use `x detail ID` to review what you are authorizing.
 - Only for eligible attachments with permission to copy, store and classify, and no protected music, use `x assess ID --confirm` to score locally, or `x import ID --confirm` to classify and upload a confident result directly to the connected Immich library. New originals can appear in the timeline, including NSFW media, audio and metadata. Existing duplicates are never relabeled. The pilot album commands below remain separate.
 - Review the source before choosing `x resolve ID SFW --confirm` or `x resolve ID NSFW --confirm`. This manually labels and uploads the selected attachment. `x retry ID --confirm` repeats the failed operation, including any upload previously requested. A failed assessment only retries assessment. `x skip ID --confirm` and `x reopen ID --confirm` change the local queue only. Nothing unlikes, unbookmarks or deletes media.
@@ -92,7 +112,7 @@ Only the local admin can run this pilot. Check your approved X use, permission t
 
 Use `local/fizz admin personal x-verify --confirm` to check the destination and labels without any X reads. Use `local/fizz admin personal x-long --confirm --json` to reconcile copies and find remaining clips at least six minutes long in the saved window. This mode uses separate post and user lookups to check only relevant authors. Other posts can appear as unknown. It reserves the standard post and user rates plus one cent per request for potential refresh.
 
-The encrypted tracking record stores source post, author and media IDs, destination identity, checksums and classifier result separately from credentials. It survives disconnect. Reconnect the same accounts to check retained copies. The album pilot is limited to 20 source posts. Direct imports use the library. Reconciliation checks up to 20 least recently checked source posts at a time. There is no automatic deletion or scheduled monitoring. Keep a manual review schedule and do not use this for unattended archives.
+The encrypted tracking record stores source post, author and media IDs, destination identity, checksums and classifier result separately from credentials. It survives disconnect. Reconnect the same accounts to check retained copies. The album pilot is limited to 20 source posts. Direct imports use the library. Reconciliation checks up to 20 least recently checked source posts at a time. Review alerts promptly. Fizz never deletes a remote asset.
 
 ## Manual imports
 

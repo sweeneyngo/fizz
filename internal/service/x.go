@@ -14,7 +14,7 @@ import (
 )
 
 // Live X is isolated from every fixture job. Only an authenticated owner can
-// explicitly request a page. No scheduler, delegates or Immich transfers.
+// request a page or opt into daily reads. No delegated access.
 type liveX struct {
 	candidates map[string]mediaCandidate
 	vault      contracts.Vault
@@ -47,6 +47,7 @@ func (b *budget) rollover(now time.Time) {
 }
 
 type xRecord struct {
+	Daily            *dailyPlan
 	Budget           budget
 	Owner            string
 	Token            contracts.Tokens
@@ -123,9 +124,11 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		r.Next = map[string]string{}
 	}
 	report := func() {
-		out.Live = &XReport{Configured: id != "", Connected: r.Token.Access != "", Likes: len(r.IDs["likes"]), Bookmarks: len(r.IDs["bookmarks"]), MoreLikes: r.Next["likes"] != "", MoreBookmarks: r.Next["bookmarks"] != "", PagesToday: r.Pages, ReservedCents: r.Budget.ReservedCents, Updated: r.Updated}
+		out.Live = &XReport{MonthlyLimit: r.monthly(), DailyLimit: r.daily(), Configured: id != "", Connected: r.Token.Access != "", Likes: len(r.IDs["likes"]), Bookmarks: len(r.IDs["bookmarks"]), MoreLikes: r.Next["likes"] != "", MoreBookmarks: r.Next["bookmarks"] != "", PagesToday: r.Pages, ReservedCents: r.Budget.ReservedCents, Updated: r.Updated}
 	}
 	switch c.Value {
+	case "schedule":
+		return x.configure(tx, actor, c, &r)
 	case "setup":
 		if actor != "admin" || id != "" {
 			return out, errors.New("only the admin can initialize an unconfigured client")
@@ -164,7 +167,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		}
 		sort.Slice(out.Items, func(i, j int) bool { return out.Items[i].ID > out.Items[j].ID })
 		return out, nil
-	case "connect", "sync", "more":
+	case "connect", "sync", "more", "check-bookmarks":
 	default:
 		return out, errors.New("use x setup, connect, status, sync, more, list or disconnect")
 	}
@@ -183,7 +186,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		return out, contracts.ErrRate
 	}
 	if c.Value == "connect" {
-		if r.Budget.ReservedCents >= maxCents {
+		if r.Budget.ReservedCents >= r.monthly() {
 			return out, exhausted
 		}
 		if !c.Confirm {
@@ -202,6 +205,42 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 	if r.Token.Access == "" {
 		return out, notConnected
 	}
+	if c.Value == "check-bookmarks" {
+		if actor != "admin" || !c.Confirm {
+			return out, errors.New("admin must confirm diagnostic reads")
+		}
+		if r.Pages+2 > r.daily() {
+			return out, dayFull
+		}
+		// Reserve for the maximum possible default page plus identity and refresh.
+		if r.Budget.ReservedCents+52 > r.monthly() {
+			return out, exhausted
+		}
+		r.Pages += 2
+		r.Budget.ReservedCents += 52
+		api := x.client(tx, actor, id, &r)
+		ids, next, err := api.CheckBookmarks()
+		r.RetryAt = api.RetryAt
+		if errors.Is(err, contracts.ErrAuth) {
+			r.Token = contracts.Tokens{}
+		}
+		if x.write(tx, actor, &r) != nil {
+			return out, internal
+		}
+		if err != nil {
+			return out, err
+		}
+		h, err := x.index(tx, actor, &r)
+		if err != nil {
+			return out, err
+		}
+		h.discover("bookmarks", ids)
+		if x.write(tx, historyKey(actor, r.Owner), h) != nil {
+			return out, internal
+		}
+		out.Message = fmt.Sprintf("X owner verified. Default page returned %d bookmarks. More available: %t. Prior history retained.", len(ids), next != "")
+		return out, nil
+	}
 	sources := []string{"likes", "bookmarks"}
 	if c.Source != "" {
 		sources = []string{c.Source}
@@ -209,10 +248,10 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 	if c.Value == "more" && (c.Source == "" || r.Next[c.Source] == "") {
 		return out, errors.New("choose a source with another page")
 	}
-	if r.Budget.ReservedCents+pageCents*len(sources) > maxCents {
+	if r.Budget.ReservedCents+pageCents*len(sources) > r.monthly() {
 		return out, exhausted
 	}
-	if r.Pages+len(sources) > pageLimit {
+	if r.Pages+len(sources) > r.daily() {
 		return out, errors.New("daily X page limit reached")
 	}
 	api := x.client(tx, actor, id, &r)

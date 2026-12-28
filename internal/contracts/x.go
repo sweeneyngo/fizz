@@ -128,6 +128,22 @@ func (x *X) Page(source, cursor string, size int) ([]string, string, error) {
 	if cursor != "" {
 		q.Set("pagination_token", cursor)
 	}
+	return x.linkPage("/users/"+x.Owner+path+"?"+q.Encode(), size)
+}
+
+// Compare the grant with the pinned owner and ask for the provider default
+// page without fields, expansion, a cursor or a max_results parameter.
+func (x *X) CheckBookmarks() ([]string, string, error) {
+	var me struct{ Data struct{ ID string } }
+	if e := x.get("/users/me", &me); e != nil {
+		return nil, "", e
+	}
+	if me.Data.ID != x.Owner {
+		return nil, "", ErrAuth
+	}
+	return x.linkPage("/users/"+x.Owner+"/bookmarks", 100)
+}
+func (x *X) linkPage(endpoint string, size int) ([]string, string, error) {
 	var r struct {
 		Data []struct{ ID string }
 		Meta *struct {
@@ -136,7 +152,7 @@ func (x *X) Page(source, cursor string, size int) ([]string, string, error) {
 		}
 		Errors []any
 	}
-	if e := x.get("/users/"+x.Owner+path+"?"+q.Encode(), &r); e != nil {
+	if e := x.get(endpoint, &r); e != nil {
 		return nil, "", e
 	}
 	if r.Meta == nil || r.Meta.Count != nil && *r.Meta.Count != len(r.Data) || len(r.Errors) > 0 || len(r.Data) > size || len(r.Meta.Next) > 2048 {
