@@ -91,7 +91,7 @@ func (x *X) exchange(form url.Values) error {
 	x.token = t
 	return nil
 }
-func (x *X) request(method, path string, out any) error {
+func (x *X) get(path string, out any) error {
 	if !numeric.MatchString(x.Owner) || x.token.Access == "" {
 		return ErrAuth
 	}
@@ -100,7 +100,7 @@ func (x *X) request(method, path string, out any) error {
 			return e
 		}
 	}
-	e := x.call(method, xBase+"/users/"+x.Owner+path, "", "Authorization", "Bearer "+x.token.Access, nil, out)
+	e := x.call("GET", xBase+path, "", "Authorization", "Bearer "+x.token.Access, nil, out)
 	if e == ErrAuth {
 		x.token = Tokens{}
 	}
@@ -122,7 +122,7 @@ func (x *X) Links(source, cursor string) ([]string, string, error) {
 		}
 		Errors []any
 	}
-	if e := x.request("GET", path+"?"+q.Encode(), &r); e != nil {
+	if e := x.get("/users/"+x.Owner+path+"?"+q.Encode(), &r); e != nil {
 		return nil, "", e
 	}
 	if r.Meta == nil || len(r.Errors) > 0 || len(r.Data) > 10 || len(r.Meta.Next) > 2048 {

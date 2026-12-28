@@ -5,12 +5,24 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
+	"image"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/sweeneyngo/fizz/internal/contracts"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 )
+
+type testRisk float64
+
+func (testRisk) Version() string { return "test-risk" }
+func (v testRisk) Predict(image.Image) (Result, error) {
+	risk := float64(v)
+	return Result{Model: v.Version(), Risk: &risk}, nil
+}
 
 func TestPersonalDestination(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "private.db")
@@ -135,6 +147,102 @@ func TestPersonalDestination(t *testing.T) {
 	if !placed || created != 1 {
 		t.Fatal("album state")
 	}
+	t.Run("X attachment and source reconciliation", func(t *testing.T) {
+		if s.EnableX(make([]byte, 32)) != nil {
+			t.Fatal("enable")
+		}
+		tx, _ := s.db.Begin()
+		rec := xRecord{Owner: "1", Token: contracts.Tokens{Access: "mock", Expires: time.Now().Add(time.Hour)}, IDs: map[string][]string{"likes": {"7"}, "bookmarks": {"7"}}}
+		if s.x.write(tx, "admin", rec) != nil || s.x.write(tx, "client", "mock") != nil || tx.Commit() != nil {
+			t.Fatal("init")
+		}
+		calls := 0
+		state := "current"
+		s.x.transport = xTransport(func(r *http.Request) (int, string) {
+			calls++
+			if r.URL.Host == "pbs.twimg.com" {
+				return 200, string(data)
+			}
+			if r.URL.Query().Get("ids") != "7" {
+				t.Fatal("window")
+			}
+			switch state {
+			case "deleted":
+				return 200, `{"errors":[{"resource_id":"7","type":"https://api.x.com/2/problems/resource-not-found"}]}`
+			case "error":
+				return 503, ""
+			}
+			raw := `{"data":[{"id":"7","author_id":"8","edit_history_tweet_ids":["7"],"attachments":{"media_keys":["3_4"]}}],"includes":{"users":[{"id":"8","protected":false}],"media":[{"media_key":"3_4","type":"photo","url":"https://pbs.twimg.com/media/test.png"}]}}`
+			if state == "private" {
+				raw = strings.Replace(raw, "false", "true", 1)
+			}
+			if state == "edit" {
+				raw = strings.Replace(raw, `["7"]`, `["7","9"]`, 1)
+			}
+			return 200, raw
+		})
+		scan := Command{Op: "personal", Value: "x-scan", Confirm: true}
+		run("member", scan, false)
+		plan := run("admin", scan, true)
+		if len(plan.Items) != 1 || len(plan.Items[0].Files) != 1 {
+			t.Fatal(plan)
+		}
+		pull := Command{Op: "personal", Value: "x-import", ID: plan.Items[0].Files[0].ID}
+		run("admin", pull, false)
+		pull.Confirm = true
+		s.UseClassifier(testRisk(.5))
+		if !strings.Contains(run("admin", pull, true).Message, "Review") || uploads != 1 {
+			t.Fatal("review")
+		}
+		s.UseClassifier(testRisk(.01))
+		placed, tagged, failTag = false, false, true
+		run("admin", pull, false)
+		if uploads != 2 || !placed || tagged {
+			t.Fatal("partial")
+		}
+		reconcile := Command{Op: "personal", Value: "x-reconcile", Confirm: true}
+		run("admin", reconcile, true)
+		failTag = false
+		run("admin", pull, true)
+		run("admin", pull, true)
+		if uploads != 2 || !tagged {
+			t.Fatal("retry")
+		}
+		if !strings.Contains(run("admin", Command{Op: "personal", Value: "x-verify", Confirm: true}, true).Message, "1 SFW") {
+			t.Fatal("verification")
+		}
+		for _, v := range []string{"current", "edit", "private", "deleted", "error"} {
+			state = v
+			got := run("admin", reconcile, state != "error")
+			if state == "current" && !strings.Contains(got.Message, "Verified 1") || state != "current" && state != "error" && !strings.Contains(got.Message, "Review now") {
+				t.Fatal(state, got.Message)
+			}
+		}
+		run("admin", pull, false)
+		run("admin", Command{Op: "personal", Value: "disconnect", Confirm: true}, true)
+		run("admin", connect, true)
+		if created != 1 {
+			t.Error("reconnect created a different album")
+		}
+		run("admin", Command{Op: "x", Value: "disconnect"}, true)
+		tx, _ = s.db.Begin()
+		rec.Owner = "99"
+		if s.x.write(tx, "admin", rec) != nil || tx.Commit() != nil {
+			t.Fatal("switch")
+		}
+		before := calls
+		run("admin", reconcile, false)
+		if calls != before {
+			t.Fatal("cross-account lookup")
+		}
+	})
+
 	run("admin", Command{Op: "personal", Value: "disconnect", Confirm: true}, true)
 	run("admin", Command{Op: "personal", Value: "status"}, false)
+}
+
+func TestEligibleLabel(t *testing.T) {
+	if eligibleLabel(Safe, true, false) || eligibleLabel(Safe, false, true) || eligibleLabel(Review, false, false) || !eligibleLabel(Sensitive, true, true) || !eligibleLabel(Safe, false, false) {
+		t.Fatal("unsafe label decision")
+	}
 }

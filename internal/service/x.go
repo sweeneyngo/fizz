@@ -16,6 +16,7 @@ import (
 // Live X is isolated from every fixture job. Only an authenticated owner can
 // explicitly request a page. No scheduler, delegates or Immich transfers.
 type liveX struct {
+	candidates map[string]mediaCandidate
 	vault      contracts.Vault
 	transport  http.RoundTripper
 	setupUntil time.Time
@@ -136,6 +137,9 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		report()
 		return out, nil
 	case "disconnect":
+		if actor == "admin" {
+			x.candidates = nil
+		}
 		if x.flow != nil && x.flow.user == actor {
 			x.flow = nil
 		}
@@ -254,6 +258,9 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 			}
 		}
 		r.Next[source] = p.next
+	}
+	if actor == "admin" {
+		x.candidates = nil
 	}
 	r.Updated = time.Now().UTC()
 	report()

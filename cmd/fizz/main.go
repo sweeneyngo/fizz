@@ -36,6 +36,11 @@ Personal Immich (Mac admin)
   personal status                verify album privacy and owner
   personal tags --enabled|--disabled --confirm  label new uploads
   personal tag ID --confirm      verify or retry a Fizz upload label
+  personal x-scan --confirm --json    check saved posts, return short-lived attachment handles
+  personal x-import HANDLE --confirm   confirm rights and permitted retention, classify and tag
+  personal x-verify --confirm          verify tracked Immich uploads without X reads
+  personal x-long --confirm --json     reconcile and find remaining long clips
+  personal x-reconcile --confirm       check tracked sources and report changes
   personal test --confirm        upload a generated PNG
   personal upload ID --confirm   send one reviewed manual import
   personal disconnect --confirm  forget key locally, keep remote files
@@ -81,7 +86,7 @@ func parse(args []string) (c Command, j bool, e error) {
 		c.Value = take()
 		if c.Value == "connect" {
 			c.Source = take()
-		} else if c.Value == "upload" || c.Value == "tag" {
+		} else if c.Value == "upload" || c.Value == "tag" || c.Value == "x-import" {
 			c.ID = take()
 		}
 	case "simulate":
