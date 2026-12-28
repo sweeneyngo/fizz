@@ -1,0 +1,221 @@
+package service
+
+import (
+	"errors"
+	"fmt"
+	. "github.com/sweeneyngo/fizz/internal/domain"
+	"github.com/sweeneyngo/fizz/internal/providers"
+	"time"
+)
+
+type Account struct {
+	Status
+	Feed     providers.Feed
+	Library  providers.Library
+	Queue    map[string]*Item
+	Cache    map[string]Result
+	LastSync time.Time
+}
+
+func newAccount(name string) *Account {
+	return &Account{Status: Status{User: name, Admin: name == "admin", Sources: map[string]bool{}}, Queue: map[string]*Item{}, Cache: map[string]Result{}}
+}
+func (u *Account) discover(src providers.Source, c providers.Classifier) error {
+	if !u.X || u.Paused {
+		return errors.New("connect x and resume first")
+	}
+	for _, source := range []string{"likes", "bookmarks"} {
+		if !u.Sources[source] {
+			continue
+		}
+		seen := map[string]bool{}
+		cursor := ""
+		for page := 1; ; page++ {
+			if page > 10 {
+				return errors.New("page budget reached")
+			}
+			posts, next, err := src.Page(source, cursor)
+			if err != nil {
+				return errors.New("source unavailable")
+			}
+			for _, p := range posts {
+				if p.Restricted {
+					continue
+				}
+				seen[p.ID] = true
+				i := u.Queue[p.ID]
+				if i == nil {
+					i = &Item{ID: p.ID, Owner: u.User, Author: "fixture", URL: "https://example.invalid/posts/" + p.ID, Date: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC), State: Pending, Sources: map[string]bool{}}
+					for n, name := range p.Media {
+						data := providers.Fixture(name)
+						hash := providers.Sum(data)
+						key := providers.Version + hash
+						r, ok := u.Cache[key]
+						if !ok {
+							r = providers.Classify(c, data)
+							u.Cache[key] = r
+							u.Inferences++
+						}
+						mime := "image/png"
+						if name == "animation" {
+							mime = "image/gif"
+						}
+						i.Files = append(i.Files, Attachment{ID: fmt.Sprint(n + 1), Checksum: hash, MIME: mime, Result: r})
+					}
+					u.Queue[p.ID] = i
+				}
+				if i.State == Pending || i.State == Dismissed {
+					i.Sources[source] = true
+				}
+			}
+			if next == "" {
+				break
+			}
+			cursor = next
+		}
+		for _, i := range u.Queue {
+			if !seen[i.ID] {
+				delete(i.Sources, source)
+			}
+		}
+	}
+	u.LastSync = time.Now()
+	return nil
+}
+func current(src providers.Source, i *Item) bool {
+	p, ok := src.Lookup(i.ID)
+	if !ok || p.Restricted || len(p.Media) != len(i.Files) {
+		return false
+	}
+	for n, name := range p.Media {
+		if providers.Sum(providers.Fixture(name)) != i.Files[n].Checksum {
+			return false
+		}
+	}
+	return true
+}
+func (u *Account) reconcile() {
+	for _, i := range u.Queue {
+		if i.State == Unavailable || current(&u.Feed, i) {
+			continue
+		}
+		i.Move(Unavailable)
+		for _, f := range i.Files {
+			a, ok := u.Library.Get(f.Asset)
+			if !ok || a.Owner != u.User || a.Hash != f.Checksum {
+				continue
+			}
+			referenced := false
+			for _, j := range u.Queue {
+				if j.State != Unavailable {
+					for _, g := range j.Files {
+						if g.Asset == a.ID {
+							referenced = true
+						}
+					}
+				}
+			}
+			if !referenced {
+				delete(u.Library.Assets, a.ID)
+			}
+		}
+		i.Files = nil
+		i.URL = ""
+		i.Author = ""
+		i.Sources = nil
+		i.Error = "source changed"
+	}
+}
+func valid(d providers.Destination, u *Account, f Attachment, placed bool) bool {
+	a, ok := d.Get(f.Asset)
+	return ok && a.ID == f.Asset && a.Owner == u.User && !a.Trashed && a.Hash == f.Checksum && (!placed || a.Tag == f.Effective() && a.Album == u.Album)
+}
+func transferFile(d providers.Destination, u *Account, f *Attachment, data []byte) error {
+	f.Verified = false
+	if !f.Effective().Confirmed() || len(data) == 0 || providers.Sum(data) != f.Checksum {
+		return errors.New("media unavailable")
+	}
+	if f.Asset == "" {
+		id, e := d.Upload(u.User, data)
+		if e != nil {
+			return errors.New("upload failed")
+		}
+		f.Asset = id
+	}
+	if !valid(d, u, *f, false) {
+		return errors.New("asset verification failed")
+	}
+	a, _ := d.Get(f.Asset)
+	if a.Tag != f.Effective() {
+		if d.Tag(a.ID, f.Effective()) != nil {
+			return errors.New("tag failed")
+		}
+	}
+	a, _ = d.Get(f.Asset)
+	if a.Tag != f.Effective() {
+		return errors.New("tag unverified")
+	}
+	if a.Album != u.Album && d.Place(a.ID, u.Album) != nil {
+		return errors.New("album failed")
+	}
+	f.Verified = valid(d, u, *f, true)
+	if !f.Verified {
+		return errors.New("placement unverified")
+	}
+	return nil
+}
+func (u *Account) run(i *Item, d providers.Destination) error {
+	if u.Paused || !u.X || !u.Immich || u.Album != providers.Album || i.Owner != u.User || len(i.Sources) == 0 || !current(&u.Feed, i) {
+		return errors.New("check connections, membership and album consent")
+	}
+	for s := range i.Sources {
+		if !u.Sources[s] {
+			return errors.New("source disabled")
+		}
+	}
+	if i.State == Pending {
+		i.CleanupAllowed = u.Cleanup
+	}
+	if i.State != Cleanup && !i.Move(Approved) {
+		return errors.New("item needs review or cannot be approved")
+	}
+	i.Attempts++
+	i.Error = ""
+	if i.State == Approved {
+		p, _ := u.Feed.Lookup(i.ID)
+		for n := range i.Files {
+			if e := transferFile(d, u, &i.Files[n], providers.Fixture(p.Media[n])); e != nil {
+				i.Move(Failed)
+				i.Error = e.Error()
+				return e
+			}
+		}
+		if !i.Move(Verified) {
+			return errors.New("verification failed")
+		}
+		if u.Cleanup && i.CleanupAllowed {
+			i.Move(Cleanup)
+		}
+	}
+	if i.State == Cleanup && u.Cleanup && i.CleanupAllowed {
+		for _, f := range i.Files {
+			if !valid(d, u, f, true) {
+				i.Error = "asset changed"
+				return errors.New(i.Error)
+			}
+		}
+		for _, s := range []string{"likes", "bookmarks"} {
+			if !i.Sources[s] {
+				continue
+			}
+			if u.Feed.Remove(s, i.ID) != nil {
+				i.Error = "cleanup failed"
+				return errors.New(i.Error)
+			}
+			delete(i.Sources, s)
+			u.Removals++
+		}
+	}
+	i.Move(Complete)
+	return nil
+}

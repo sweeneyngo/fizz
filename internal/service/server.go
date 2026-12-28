@@ -1,0 +1,241 @@
+package service
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	. "github.com/sweeneyngo/fizz/internal/domain"
+	"github.com/sweeneyngo/fizz/internal/providers"
+	"io"
+	_ "modernc.org/sqlite"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Server struct {
+	mu     sync.Mutex
+	db     *sql.DB
+	faults bool
+}
+
+func Open(path string, faults bool) (*Server, error) {
+	db, e := sql.Open("sqlite", path)
+	if e != nil {
+		return nil, e
+	}
+	db.SetMaxOpenConns(1)
+	_, e = db.Exec(`CREATE TABLE IF NOT EXISTS users(
+ name TEXT PRIMARY KEY, invite BLOB, session BLOB, expires INTEGER, data BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS audit(at INTEGER,actor TEXT,subject TEXT,op TEXT,item TEXT,success INTEGER);`)
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
+	return &Server{db: db, faults: faults}, nil
+}
+func (s *Server) Close() error { return s.db.Close() }
+func token() string            { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func digest(t string) []byte   { h := sha256.Sum256([]byte(t)); return h[:] }
+func (s *Server) Invite(name string, w io.Writer) error {
+	if name != "admin" && name != "member" {
+		return errors.New("expected admin or member")
+	}
+	t := token()
+	data, _ := json.Marshal(newAccount(name))
+	if _, e := io.WriteString(w, t+"\n"); e != nil {
+		return e
+	}
+	_, e := s.db.Exec(`INSERT INTO users(name,invite,data) VALUES(?,?,?) ON CONFLICT(name)
+ DO UPDATE SET invite=excluded.invite,session=NULL,expires=NULL`, name, digest(t), data)
+	return e
+}
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/healthz" && r.Method == "GET" {
+		w.WriteHeader(204)
+		return
+	}
+	auth := r.Header.Get("Authorization")
+	if r.Method != "POST" || !strings.HasPrefix(auth, "Bearer ") || len(auth) != 71 {
+		http.Error(w, "login required", 401)
+		return
+	}
+	hash := digest(auth[7:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().Unix()
+	if r.URL.Path == "/login" {
+		t := token()
+		res, e := s.db.Exec("UPDATE users SET invite=NULL,session=?,expires=? WHERE invite=?", digest(t), now+86400*30, hash)
+		if e != nil {
+			http.Error(w, "database unavailable", 500)
+			return
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			http.Error(w, "invalid invite", 401)
+			return
+		}
+		io.WriteString(w, t)
+		return
+	}
+	if r.URL.Path != "/command" {
+		http.NotFound(w, r)
+		return
+	}
+	var c Command
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
+		http.Error(w, "bad command", 400)
+		return
+	}
+	tx, e := s.db.Begin()
+	if e != nil {
+		http.Error(w, "database unavailable", 500)
+		return
+	}
+	defer tx.Rollback()
+	var actor string
+	if tx.QueryRow("SELECT name FROM users WHERE session=? AND expires>?", hash, now).Scan(&actor) != nil {
+		http.Error(w, "login required", 401)
+		return
+	}
+	out, err := s.execute(tx, actor, c)
+	if errors.Is(err, internal) || tx.Commit() != nil {
+		http.Error(w, "database unavailable", 500)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
+}
+
+var internal = errors.New("storage failure")
+
+func (s *Server) execute(tx *sql.Tx, actor string, c Command) (Response, error) {
+	var out Response
+	if c.Op == "approve" && c.All && c.User == "" {
+		return out, errors.New("specify --user for bulk approval")
+	}
+	if c.User == "" || c.User == "me" {
+		c.User = actor
+	}
+	if c.Op == "sync" && c.All {
+		c.User = "all"
+	}
+	names := []string{c.User}
+	if c.User == "all" {
+		if actor != "admin" || c.Op != "list" && c.Op != "status" && c.Op != "sync" {
+			return out, errors.New("select one authorized user")
+		}
+		names = []string{"admin", "member"}
+	}
+	for _, name := range names {
+		var data []byte
+		e := tx.QueryRow("SELECT data FROM users WHERE name=?", name).Scan(&data)
+		if e == sql.ErrNoRows && len(names) > 1 {
+			continue
+		}
+		if e == sql.ErrNoRows {
+			return out, errors.New("access denied")
+		}
+		var u Account
+		if e != nil || json.Unmarshal(data, &u) != nil {
+			return out, internal
+		}
+		if actor != name && !(actor == "admin" && u.Delegate) {
+			if len(names) > 1 {
+				continue
+			}
+			return out, errors.New("access denied")
+		}
+		err := s.command(&u, actor, c, &out)
+		if !c.DryRun {
+			data, e = json.Marshal(u)
+			if e != nil {
+				return out, internal
+			}
+			if _, e = tx.Exec("UPDATE users SET data=? WHERE name=?", data, name); e != nil {
+				return out, internal
+			}
+			if audited(c.Op) {
+				id := ""
+				if u.Queue[c.ID] != nil {
+					id = c.ID
+				}
+				if _, e = tx.Exec("INSERT INTO audit VALUES(unixepoch(),?,?,?,?,?)", actor, name, c.Op, id, err == nil); e != nil {
+					return out, internal
+				}
+			}
+		}
+		if err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+func audited(op string) bool {
+	switch op {
+	case "connect", "disconnect", "config", "sync", "approve", "dismiss", "retry", "label", "pause", "resume", "reconcile":
+		return true
+	}
+	return false
+}
+
+// Tick runs in the same serialization boundary as manual commands. A crash
+// rolls back the small fixture scan, so there is no lease to recover.
+func (s *Server) Tick(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, name := range []string{"admin", "member"} {
+		if e := s.tickUser(name, now); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func (s *Server) tickUser(name string, now time.Time) error {
+	tx, e := s.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	var b []byte
+	e = tx.QueryRow("SELECT data FROM users WHERE name=?", name).Scan(&b)
+	if e == sql.ErrNoRows {
+		return nil
+	}
+	var u Account
+	if e != nil || json.Unmarshal(b, &u) != nil {
+		return internal
+	}
+	if !u.X || u.Paused {
+		return nil
+	}
+	before, _ := json.Marshal(u)
+	u.reconcile()
+	if u.Poll && now.Sub(u.LastSync) >= time.Hour {
+		if e = u.discover(&u.Feed, providers.Mock{}); e != nil {
+			return e
+		}
+	}
+	b, e = json.Marshal(u)
+	if e != nil {
+		return e
+	}
+	if string(b) == string(before) {
+		return nil
+	}
+	if _, e = tx.Exec("UPDATE users SET data=? WHERE name=?", b, name); e != nil {
+		return e
+	}
+	return tx.Commit()
+}

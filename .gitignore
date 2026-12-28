@@ -1,0 +1,9 @@
+*.db
+*.db-*
+*.key
+.env
+/bin/
+/fizz
+/fizz-server
+/data/
+session

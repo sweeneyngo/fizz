@@ -1,0 +1,212 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	. "github.com/sweeneyngo/fizz/internal/domain"
+	"golang.org/x/term"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+)
+
+const usage = `Fizz | synthetic fixtures only
+  login                         read one-time invite from stdin
+  connect x|immich              disconnect x|immich
+  config sync --source likes|bookmarks --enabled|--disabled
+  config album --album Artwork --enabled --confirm
+  config delegate|cleanup|refresh|poll --enabled|--disabled [--confirm]
+  sync [--all]                  pause | resume | reconcile
+  list [--user me|all] [--source likes|bookmarks] [--status pending] [--since YYYY-MM-DD]
+  show ID                       label ID SFW|NSFW --file N
+  approve ID [--album Artwork]  dismiss ID | retry ID
+  approve --all --user me --dry-run  (replace --dry-run with --album Artwork --confirm)
+  status                        add --json for structured output`
+
+func parse(args []string) (c Command, j bool, e error) {
+	if len(args) == 0 {
+		return c, false, errors.New(usage)
+	}
+	c.Op = args[0]
+	args = args[1:]
+	take := func() string {
+		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+			return ""
+		}
+		v := args[0]
+		args = args[1:]
+		return v
+	}
+	switch c.Op {
+	case "label":
+		c.ID = take()
+		c.Value = take()
+	case "simulate":
+		c.Value = take()
+		c.ID = take()
+	case "config", "connect", "disconnect":
+		c.Value = take()
+	case "approve", "dismiss", "show", "retry":
+		c.ID = take()
+	}
+	f := flag.NewFlagSet("fizz", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	for k, p := range map[string]*string{"source": &c.Source, "album": &c.Album, "status": &c.Status, "since": &c.Since, "file": &c.File, "user": &c.User} {
+		f.StringVar(p, k, "", "")
+	}
+	for k, p := range map[string]*bool{"json": &j, "all": &c.All, "confirm": &c.Confirm, "enabled": &c.Enabled, "disabled": &c.Disabled, "dry-run": &c.DryRun} {
+		f.BoolVar(p, k, false, "")
+	}
+	if f.Parse(args) != nil || f.NArg() != 0 {
+		return c, false, errors.New("invalid arguments, see fizz help")
+	}
+	return
+}
+func run(args []string) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
+		fmt.Println(usage)
+		return nil
+	}
+	c, j, e := parse(args)
+	if e != nil {
+		return e
+	}
+	base := os.Getenv("FIZZ_URL")
+	if base == "" {
+		base = "http://127.0.0.1:8787"
+	}
+	u, e := url.Parse(base)
+	if e != nil || u.User != nil || u.Hostname() == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) {
+		return errors.New("use HTTPS or loopback FIZZ_URL")
+	}
+	dir := os.Getenv("FIZZ_HOME")
+	if dir == "" {
+		root, e := os.UserConfigDir()
+		if e != nil {
+			return e
+		}
+		dir = filepath.Join(root, "fizz")
+	}
+	if e = os.MkdirAll(dir, 0700); e != nil {
+		return e
+	}
+	path := filepath.Join(dir, "session")
+	var secret []byte
+	endpoint := "/command"
+	if c.Op == "login" {
+		endpoint = "/login"
+		if term.IsTerminal(0) {
+			fmt.Fprint(os.Stderr, "Invite: ")
+			secret, e = term.ReadPassword(0)
+			fmt.Fprintln(os.Stderr)
+		} else {
+			secret, e = io.ReadAll(io.LimitReader(os.Stdin, 128))
+		}
+	} else {
+		secret, e = os.ReadFile(path)
+		if e != nil || !bytes.HasPrefix(secret, []byte(base+"\n")) {
+			return errors.New("run fizz login for this server")
+		}
+		secret = secret[len(base)+1:]
+	}
+	if e != nil || len(bytes.TrimSpace(secret)) != 64 {
+		return errors.New("invalid login")
+	}
+	body, _ := json.Marshal(c)
+	req, e := http.NewRequest("POST", base+endpoint, bytes.NewReader(body))
+	if e != nil {
+		return errors.New("invalid address")
+	}
+	req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(secret)))
+	client := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, e := client.Do(req)
+	if e != nil {
+		return errors.New("cannot contact Fizz")
+	}
+	defer res.Body.Close()
+	b, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if e != nil {
+		return errors.New("response failed")
+	}
+	if res.StatusCode != 200 {
+		if res.StatusCode == 400 || res.StatusCode == 401 {
+			return errors.New(strings.TrimSpace(string(b)))
+		}
+		return fmt.Errorf("server returned %d", res.StatusCode)
+	}
+	if c.Op == "login" {
+		if len(b) != 64 {
+			return errors.New("bad session response")
+		}
+		tmp, e := os.CreateTemp(dir, "login-")
+		if e != nil {
+			return e
+		}
+		defer os.Remove(tmp.Name())
+		_, e = tmp.Write(append([]byte(base+"\n"), b...))
+		if tmp.Close() != nil || e != nil {
+			return errors.New("cannot save login")
+		}
+		return os.Rename(tmp.Name(), path)
+	}
+	var out Response
+	if json.Unmarshal(b, &out) != nil {
+		return errors.New("bad response")
+	}
+	if j {
+		return json.NewEncoder(os.Stdout).Encode(out)
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	defer w.Flush()
+	for _, s := range out.Status {
+		fmt.Fprintf(w, "%s\tx=%t immich=%t paused=%t album=%s cleanup=%t delegate=%t refresh=%t poll=%t likes=%t bookmarks=%t\tassets=%d uploads=%d classified=%d removed=%d\n", s.User, s.X, s.Immich, s.Paused, s.Album, s.Cleanup, s.Delegate, s.Refresh, s.Poll, s.Sources["likes"], s.Sources["bookmarks"], s.Assets, s.Uploads, s.Inferences, s.Removals)
+	}
+	if len(out.Items) > 0 {
+		fmt.Fprintln(w, "OWNER\tPOST\tSTATE\tSOURCES\tFILES")
+	}
+	for _, i := range out.Items {
+		var sources []string
+		for _, s := range []string{"likes", "bookmarks"} {
+			if i.Sources[s] {
+				sources = append(sources, s)
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\n", i.Owner, i.ID, i.State, strings.Join(sources, ","), len(i.Files))
+		if c.Op == "show" || c.Op == "label" {
+			fmt.Fprintln(w, i.Author, i.Date.Format(time.DateOnly), i.URL)
+			if i.Error != "" {
+				fmt.Fprintln(w, i.Error)
+			}
+			for _, a := range i.Files {
+				confidence := "unknown"
+				if a.Confidence > 0 {
+					confidence = fmt.Sprintf("%.0f%%", 100*a.Confidence)
+				}
+				fmt.Fprintf(w, "  %s %s %s %s %s override=%s asset=%s verified=%t\n", a.ID, a.MIME, a.Label, confidence, a.Model, a.Override, a.Asset, a.Verified)
+			}
+		}
+	}
+	if len(out.Items)+len(out.Status) == 0 {
+		if c.Op == "list" || c.DryRun {
+			fmt.Println("No matches")
+		} else {
+			fmt.Println("OK (fixtures)")
+		}
+	}
+	return nil
+}
+func main() {
+	if e := run(os.Args[1:]); e != nil {
+		fmt.Fprintln(os.Stderr, e)
+		os.Exit(1)
+	}
+}

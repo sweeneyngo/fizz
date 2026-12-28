@@ -1,0 +1,25 @@
+name: check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l cmd internal)"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -o bin/ ./cmd/...
+      - run: PATH="$PWD/bin:$PATH" python3 walk.py
+      - run: GOOS=windows GOARCH=amd64 go build -o bin/fizz.exe ./cmd/fizz
+      - run: GOOS=darwin GOARCH=arm64 go build -o bin/fizz-mac ./cmd/fizz
+      - run: |
+          docker compose up --build --wait --wait-timeout 90
+          docker compose restart
+          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8787/healthz
+      - if: always()
+        run: docker compose down
