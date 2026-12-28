@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Fizz · Local library</title
+  ><link rel="stylesheet" href="app.css" />
+  <script defer src="app.js"></script>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <filter id="ink" x="-12%" y="-12%" width="124%" height="124%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency=".43"
+            numOctaves="3"
+            result="noise"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="noise"
+            scale="1.1"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+      </defs>
+    </svg>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          fizz<svg viewBox="0 0 40 40" aria-hidden="true" fill="#d72c3b">
+            <path
+              d="M17 2 20 15 30 5 25 18 39 16 26 23 37 31 23 28 22 40 17 28 6 36 11 25 0 22 12 18 5 8 15 14Z"
+            />
+          </svg>
+        </div>
+        <nav hidden id="nav" class="nav"></nav>
+        <div class="row right">
+          <div
+            id="swatches"
+            class="sample"
+            role="group"
+            aria-label="Color palette"
+          ></div>
+          <label class="typebox"
+            ><span>Aa</span
+            ><select
+              aria-label="Content typography"
+              id="type"
+              autocomplete="off"
+            >
+              <option value="modern">Modern</option>
+              <option value="book">Bookish</option>
+            </select></label
+          >
+        </div>
+      </div>
+    </header>
+    <section class="wrap" id="pair">
+      <h1>Pair this tab</h1>
+      <p>
+        Run this command in Terminal on this Mac. The code lasts three minutes.
+        Pairing replaces any previous tab.
+      </p>
+      <code id="code"></code>
+      <div class="actions">
+        <button id="renew">New code</button
+        ><button class="primary" id="connect">Check pairing</button>
+      </div>
+      <p id="status" role="status"></p>
+    </section>
+    <main id="app" hidden class="wrap">
+      <div class="spread title">
+        <div>
+          <h1 id="heading"></h1>
+          <p id="intro" class="muted"></p>
+        </div>
+        <div class="paper-stamp">
+          <svg
+            class="postage"
+            viewBox="0 0 94 42"
+            aria-hidden="true"
+            stroke="currentColor"
+            fill="none"
+            stroke-width="1.6"
+          >
+            <path d="M2 8q11 -8 22 0t22 0t22 0t22 0" />
+            <path d="M2 15q11 -8 22 0t22 0t22 0t22 0" />
+            <path d="M2 22q11 -8 22 0t22 0t22 0t22 0" />
+            <path d="M2 29q11 -8 22 0t22 0t22 0t22 0" />
+            <path d="M2 36q11 -8 22 0t22 0t22 0t22 0" /></svg
+          ><button id="refresh"></button>
+        </div>
+      </div>
+      <section class="board" id="board">
+        <div class="panel list">
+          <div class="tools">
+            <div
+              id="filters"
+              class="filters"
+              role="group"
+              aria-label="Filter by source"
+            ></div>
+            <select aria-label="Filter status" id="filter"></select>
+          </div>
+          <div id="rows"></div>
+        </div>
+        <article id="detail" class="panel detail"></article>
+      </section>
+      <div class="spread footer">
+        <span id="sync"></span
+        ><button class="text" id="reload">Reload saved data</button
+        ><button class="text" id="lock">Lock tab</button>
+      </div>
+    </main>
+    <dialog aria-labelledby="prompt" aria-describedby="explain" id="dialog">
+      <h2 id="prompt"></h2>
+      <p id="explain"></p>
+      <div class="actions">
+        <button id="cancel">Cancel</button
+        ><button class="primary" id="yes">Confirm</button>
+      </div>
+    </dialog>
+    <div id="toast" role="status"></div>
+  </body>
+</html>
