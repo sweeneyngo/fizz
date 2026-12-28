@@ -22,7 +22,7 @@ import (
 
 const usage = `Fizz | generated media and private X links
   x setup                       register public client ID locally
-  x connect --confirm           confirm X approved the use case and open browser
+  x connect --confirm           confirm approved use and existing spend limits
   x status | x disconnect       inspect or remove local grant
   x sync [--source likes|bookmarks]    read latest ten results per source
   x more --source likes|bookmarks      read the next ten
@@ -188,7 +188,7 @@ func run(args []string) error {
 		return nil
 	}
 	if x := out.Live; x != nil {
-		fmt.Printf("X read-only  configured=%t connected=%t likes=%d bookmarks=%d more-likes=%t more-bookmarks=%t pages-today=%d\n", x.Configured, x.Connected, x.Likes, x.Bookmarks, x.MoreLikes, x.MoreBookmarks, x.PagesToday)
+		fmt.Printf("X read-only  configured=%t connected=%t likes=%d bookmarks=%d more-likes=%t more-bookmarks=%t pages-today=%d reserved-cents=%d/100\n", x.Configured, x.Connected, x.Likes, x.Bookmarks, x.MoreLikes, x.MoreBookmarks, x.PagesToday, x.ReservedCents)
 		for _, i := range out.Items {
 			fmt.Printf("%s  likes=%t bookmarks=%t\n", i.URL, i.Sources["likes"], i.Sources["bookmarks"])
 		}

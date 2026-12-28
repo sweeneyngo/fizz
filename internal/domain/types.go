@@ -131,6 +131,6 @@ type Status struct {
 
 type XReport struct {
 	Configured, Connected, MoreLikes, MoreBookmarks bool
-	Likes, Bookmarks, PagesToday                    int
+	Likes, Bookmarks, PagesToday, ReservedCents     int
 	Updated                                         time.Time
 }

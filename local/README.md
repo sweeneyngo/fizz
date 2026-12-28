@@ -43,7 +43,7 @@ The Mac server on port 18787 has a separate X queue. It never feeds the classifi
 
 For a fresh installation, configure a native public OAuth 2.0 client with the exact callback `http://127.0.0.1:18787/callback`. Run `local/fizz admin x setup` and enter only the client ID in the three-minute local form. No client secret is used. The encrypted client registration survives restarts. Check it with `local/fizz admin x status`.
 
-Before connecting, confirm that the use case approved by X covers a private read-only queue for the account owner's own likes and bookmarks. The confirmation flag records this decision for that connection. An active developer account alone does not establish it. Once confirmed, run the following separately.
+Before connecting, verify the current X prices and existing spending limits and confirm that the use case approved by X covers a private read-only queue for the account owner's own likes and bookmarks. The confirmation flag records this decision for that connection. An active developer account alone does not establish it. Once confirmed, run the following separately.
 
 ```sh
 local/fizz admin x connect --confirm
@@ -57,4 +57,4 @@ X authorization requests tweet.read, users.read, offline.access, like.read and b
 
 Sync fetches a recent window of up to ten posts per source. Use `--source likes` or `--source bookmarks` to narrow a sync or list. `x more --source bookmarks` reads the next page. Refreshing a source replaces its window, including previously paged results. A failed combined sync preserves both prior windows. The list merges overlaps and shows links only. Avoid sharing its output. CLI JSON is available with `--json`.
 
-Reads can consume existing X credits. Fizz limits each user to ten feed page attempts per UTC day. This is a request limit, not a dollar cap. Identity checks are separate. There is no automatic credit purchase. Rate limits pause new requests until the provider retry time. Use `local/fizz admin pause` to pause fetching or `local/fizz admin x disconnect` to clear the local X grant and links. Remove Fizz in X's connected-app settings to revoke the provider grant.
+Reads can consume existing X credits. Fizz limits each user to ten feed page attempts per UTC day. Fizz also stops at 100 estimated US cents per owner per UTC month. It reserves one cent per authorization attempt and six cents per requested page, including a possible identity check. This conservative local meter is separate from the X invoice. It does not change or guarantee provider billing limits. There is no automatic credit purchase. Rate limits pause new requests until the provider retry time. Use `local/fizz admin pause` to pause fetching or `local/fizz admin x disconnect` to clear the local X grant and links. Remove Fizz in X's connected-app settings to revoke the provider grant.

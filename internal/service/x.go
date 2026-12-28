@@ -28,7 +28,25 @@ type authorization struct {
 	launch, browser, url string
 	client               *contracts.X
 }
+type budget struct {
+	Month         string
+	ReservedCents int
+}
+
+const maxCents = 100
+const pageCents = 6 // ten standard post reads plus one possible identity check
+var exhausted = errors.New("local monthly X request budget exhausted")
+
+func (b *budget) rollover(now time.Time) {
+	month := now.UTC().Format("2006-01")
+	if b.Month != month {
+		b.Month = month
+		b.ReservedCents = 0
+	}
+}
+
 type xRecord struct {
+	Budget           budget
 	Owner            string
 	Token            contracts.Tokens
 	IDs              map[string][]string
@@ -43,7 +61,7 @@ const origin = "http://127.0.0.1:18787"
 
 var clientFormat = regexp.MustCompile("^[a-zA-Z0-9._=-]{15,180}$")
 var notConnected = errors.New("connect X first")
-var confirmUse = errors.New("confirm that X approved this private read-only use case with x connect --confirm")
+var confirmUse = errors.New("confirm X use-case approval and existing spend limits with x connect --confirm")
 
 func (s *Server) EnableX(key []byte) error {
 	v, e := contracts.NewVault(key)
@@ -93,6 +111,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 	if e := x.read(tx, actor, &r); e != nil && e != sql.ErrNoRows {
 		return out, internal
 	}
+	r.Budget.rollover(time.Now())
 	today := time.Now().UTC().Format(time.DateOnly)
 	if r.Day != today {
 		r.Day = today
@@ -103,7 +122,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		r.Next = map[string]string{}
 	}
 	report := func() {
-		out.Live = &XReport{Configured: id != "", Connected: r.Token.Access != "", Likes: len(r.IDs["likes"]), Bookmarks: len(r.IDs["bookmarks"]), MoreLikes: r.Next["likes"] != "", MoreBookmarks: r.Next["bookmarks"] != "", PagesToday: r.Pages, Updated: r.Updated}
+		out.Live = &XReport{Configured: id != "", Connected: r.Token.Access != "", Likes: len(r.IDs["likes"]), Bookmarks: len(r.IDs["bookmarks"]), MoreLikes: r.Next["likes"] != "", MoreBookmarks: r.Next["bookmarks"] != "", PagesToday: r.Pages, ReservedCents: r.Budget.ReservedCents, Updated: r.Updated}
 	}
 	switch c.Value {
 	case "setup":
@@ -120,7 +139,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		if x.flow != nil && x.flow.user == actor {
 			x.flow = nil
 		}
-		r = xRecord{Pages: r.Pages, Day: r.Day, RetryAt: r.RetryAt}
+		r = xRecord{Budget: r.Budget, Pages: r.Pages, Day: r.Day, RetryAt: r.RetryAt}
 		out.Message = "Local X tokens and links cleared. Revoke app access in X settings to end the provider grant."
 		return out, x.write(tx, actor, &r)
 	case "list":
@@ -160,6 +179,9 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		return out, contracts.ErrRate
 	}
 	if c.Value == "connect" {
+		if r.Budget.ReservedCents >= maxCents {
+			return out, exhausted
+		}
 		if !c.Confirm {
 			return out, confirmUse
 		}
@@ -183,6 +205,9 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 	if c.Value == "more" && (c.Source == "" || r.Next[c.Source] == "") {
 		return out, errors.New("choose a source with another page")
 	}
+	if r.Budget.ReservedCents+pageCents*len(sources) > maxCents {
+		return out, exhausted
+	}
 	if r.Pages+len(sources) > pageLimit {
 		return out, errors.New("daily X page limit reached")
 	}
@@ -198,6 +223,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 			cursor = r.Next[source]
 		}
 		r.Pages++
+		r.Budget.ReservedCents += pageCents
 		ids, next, e := api.Links(source, cursor)
 		if e != nil {
 			r.RetryAt = api.RetryAt

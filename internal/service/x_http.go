@@ -78,6 +78,10 @@ func (s *Server) xHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if e = s.finishX(f, r.URL.Query().Get("state"), r.URL.Query().Get("code")); e != nil {
+			if e == contracts.ErrRate {
+				http.Error(w, "X rate limited sign-in. Retry later.", 429)
+				return
+			}
 			if e == contracts.ErrCredits {
 				http.Error(w, e.Error(), 402)
 				return
@@ -104,12 +108,24 @@ func (s *Server) finishX(f *authorization, state, code string) error {
 	if e = s.x.read(tx, f.user, &record); e != nil && e != sql.ErrNoRows {
 		return internal
 	}
+	record.Budget.rollover(time.Now())
+	if record.Budget.ReservedCents >= maxCents {
+		return exhausted
+	}
+	if time.Now().Before(record.RetryAt) {
+		return contracts.ErrRate
+	}
+	record.Budget.ReservedCents++
 	f.client.Save = func(t contracts.Tokens) error {
 		record.Owner = f.client.Owner
 		record.Token = t
 		return s.x.write(tx, f.user, &record)
 	}
 	if e = f.client.Callback(state, code); e != nil {
+		record.RetryAt = f.client.RetryAt
+		if s.x.write(tx, f.user, &record) != nil || tx.Commit() != nil {
+			return internal
+		}
 		return e
 	}
 	return tx.Commit()

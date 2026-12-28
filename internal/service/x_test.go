@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sweeneyngo/fizz/internal/contracts"
 	. "github.com/sweeneyngo/fizz/internal/domain"
@@ -48,6 +49,9 @@ func TestPrivateX(t *testing.T) {
 			t.Fatal("origin")
 		}
 		if r.URL.Path == "/2/oauth2/token" {
+			if fail == 429 {
+				return 429, "limited"
+			}
 			v := sha256.Sum256([]byte(r.FormValue("code_verifier")))
 			if r.Method != "POST" || r.FormValue("redirect_uri") != contracts.CallbackURL || base64.RawURLEncoding.EncodeToString(v[:]) != challenge || r.FormValue("client_secret") != "" {
 				t.Fatal("PKCE")
@@ -160,12 +164,12 @@ func TestPrivateX(t *testing.T) {
 	if requests != 2 {
 		t.Fatal("unexpected callback reads")
 	}
-	if !cmd(admin, "status", 200).Live.Connected {
+	if x := cmd(admin, "status", 200).Live; !x.Connected || x.ReservedCents != 1 {
 		t.Fatal("grant")
 	}
 	s.Close()
 	boot()
-	if x := cmd(admin, "sync", 200).Live; x.Likes != 1 || x.Bookmarks != 2 || !x.MoreLikes {
+	if x := cmd(admin, "sync", 200).Live; x.ReservedCents != 13 || x.Likes != 1 || x.Bookmarks != 2 || !x.MoreLikes {
 		t.Fatal("sync")
 	}
 	cmd(admin, "more", 200)
@@ -199,6 +203,30 @@ func TestPrivateX(t *testing.T) {
 		t.Fatal("rate limit ignored")
 	}
 	cmd(admin, "disconnect", 200)
+	start = strings.TrimPrefix(cmd(member, "approved", 200).Launch, origin)
+	w = call(start, "GET", "", "", nil, 303)
+	loginURL, _ = url.Parse(w.Header().Get("Location"))
+	q = loginURL.Query()
+	challenge = q.Get("code_challenge")
+	cookie = w.Result().Cookies()[0]
+	call("/callback?code=fake&state="+q.Get("state"), "GET", "", "", cookie, 429)
+	s.Close()
+	boot()
+	cmd(member, "approved", 400)
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record xRecord
+	if s.x.read(tx, "admin", &record) != nil || record.Budget.ReservedCents == 0 {
+		t.Fatal("disconnect reset meter")
+	}
+	record.RetryAt = time.Time{}
+	record.Budget.ReservedCents = maxCents
+	if s.x.write(tx, "admin", &record) != nil || tx.Commit() != nil {
+		t.Fatal("set test limit")
+	}
+	cmd(admin, "approved", 400)
 	if cmd(admin, "status", 200).Live.Connected || len(cmd(admin, "list", 200).Items) > 0 {
 		t.Fatal("disconnect")
 	}
