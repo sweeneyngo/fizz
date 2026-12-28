@@ -69,13 +69,19 @@ func main() {
 		if !net.ParseIP(host).IsLoopback() {
 			log.Fatal("local Immich requires loopback")
 		}
+		if *listen == "127.0.0.1:18787" {
+			secret, e := os.ReadFile(*key)
+			if e != nil || s.EnableX(secret) != nil {
+				log.Fatal("cannot initialize encrypted X connections")
+			}
+		}
 		model, err := classifier.Open(filepath.Join(*dir, "model"))
 		if err != nil {
 			log.Print("Model unavailable. Unconfirmed items require manual review.")
 		}
 		defer model.Close()
 		s.UseClassifier(model)
-		fmt.Println("Fizz local Immich, synthetic source only", model.Version())
+		fmt.Println("Fizz local Immich, generated media, separate read-only X queue", model.Version())
 	} else {
 		fmt.Println("Fizz fixture mode. No real provider access.")
 	}
@@ -88,6 +94,6 @@ func main() {
 			}
 		}
 	}()
-	server := http.Server{Addr: *listen, Handler: s, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	server := http.Server{Addr: *listen, Handler: s, ReadTimeout: 5 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 30 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }

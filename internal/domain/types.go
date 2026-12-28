@@ -114,8 +114,10 @@ type Command struct {
 	All, DryRun, Confirm, Enabled, Disabled                 bool
 }
 type Response struct {
-	Items  []*Item
-	Status []Status
+	Live            *XReport `json:",omitempty"`
+	Message, Launch string   `json:",omitempty"`
+	Items           []*Item
+	Status          []Status
 }
 type Status struct {
 	Classifier                                                 string
@@ -125,4 +127,10 @@ type Status struct {
 	Album                                                      string
 	Sources                                                    map[string]bool
 	Assets, Uploads, Inferences, Removals                      int
+}
+
+type XReport struct {
+	Configured, Connected, MoreLikes, MoreBookmarks bool
+	Likes, Bookmarks, PagesToday, ReservedCents     int
+	Updated                                         time.Time
 }

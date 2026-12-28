@@ -1,4 +1,4 @@
-// Package contracts implements provider protocols. Only local Immich can use a real endpoint.
+// Package contracts implements provider protocols.
 package contracts
 
 import (
@@ -13,6 +13,7 @@ import (
 )
 
 var (
+	ErrCredits  = errors.New("X rejected the request for insufficient credits. Billing unchanged")
 	ErrAuth     = errors.New("provider authorization required")
 	ErrProvider = errors.New("provider rejected operation")
 	ErrRate     = errors.New("provider rate limited")
@@ -46,6 +47,8 @@ func (c *Client) call(method, endpoint, kind, header, key string, body []byte, o
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
+	case 402:
+		return ErrCredits
 	case 401, 403:
 		return ErrAuth
 	case 429:

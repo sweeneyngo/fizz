@@ -31,7 +31,7 @@ func TestX(t *testing.T) {
 	status := 200
 	refreshes := 0
 	x.Transport = fake(func(r *http.Request) (int, string) {
-		if r.URL.Host != "x.invalid" {
+		if r.URL.Host != "api.x.com" {
 			t.Fatal("unexpected host")
 		}
 		if r.URL.Path == "/2/oauth2/token" {
@@ -40,7 +40,7 @@ func TestX(t *testing.T) {
 			} else if r.FormValue("code_verifier") == "" {
 				t.Fatal("missing verifier")
 			}
-			return 200, `{"access_token":"fixture-token","refresh_token":"fixture-refresh","expires_in":3600}`
+			return 200, `{"access_token":"fixture-token","refresh_token":"fixture-refresh","expires_in":3600,"scope":"bookmark.read like.read users.read tweet.read offline.access"}`
 		}
 		if r.Header.Get("Authorization") != "Bearer fixture-token" {
 			t.Fatal("missing bearer")
@@ -56,17 +56,15 @@ func TestX(t *testing.T) {
 				return 200, `{"data":[{"id":"10"}],"meta":{}}`
 			}
 			return 200, `{"data":[{"id":"9"}],"meta":{"next_token":"two"}}`
-		case "/2/users/42/likes/9":
-			if r.Method != "DELETE" {
-				t.Fatal("wrong method")
-			}
-			return 200, `{"data":{"liked":false}}`
 		case "/2/users/42/bookmarks":
 			return 200, `{"data":[{"id":"9"}],"meta":{}}`
 		}
 		return 404, ""
 	})
-	login, _ := url.Parse(x.Begin(true))
+	login, _ := url.Parse(x.Begin())
+	if login.Host != "x.com" || login.Query().Get("redirect_uri") != CallbackURL || !validScopes(login.Query().Get("scope")) || login.Query().Get("code_challenge_method") != "S256" {
+		t.Fatal("bad OAuth request")
+	}
 	state := login.Query().Get("state")
 	if x.Callback("bad", "code") == nil || x.Callback(state, "code") != nil || x.Callback(state, "code") == nil {
 		t.Fatal("state")
@@ -92,9 +90,6 @@ func TestX(t *testing.T) {
 	c, _, e := x.Links("bookmarks", "")
 	if e != nil || a[0] != c[0] {
 		t.Fatal("overlap")
-	}
-	if x.Remove("likes", "9", false) == nil || x.Remove("likes", "9", true) != nil {
-		t.Fatal("consent")
 	}
 	status = 429
 	if _, _, e = x.Links("likes", ""); e != ErrRate || time.Until(x.RetryAt) < 59*time.Second {
@@ -231,5 +226,13 @@ func TestMP4Type(t *testing.T) {
 	}
 	if _, ok := m.Get("a"); ok {
 		t.Fatal("video accepted as image")
+	}
+}
+
+func TestReadOnlyScopeEnforcement(t *testing.T) {
+	for _, scope := range []string{"", readScopes + " like.write", "tweet.read users.read offline.access like.read like.read", "tweet.read users.read offline.access bookmark.write like.read"} {
+		if validScopes(scope) {
+			t.Fatal("accepted missing or expanded grant")
+		}
 	}
 }
