@@ -1,5 +1,7 @@
 # Run Fizz locally
 
+For the real local Immich destination, use the [Mac setup](local/README.md). The steps below run the offline walkthrough.
+
 This build works with two invited accounts, a generated feed and a simulated shared album called Artwork. Every image is a small color swatch. Never enter an X or Immich credential. The only login input is a one-time Fizz invite.
 
 ## Build and verify

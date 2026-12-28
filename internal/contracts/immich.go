@@ -8,12 +8,17 @@ import (
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"github.com/sweeneyngo/fizz/internal/providers"
 	"mime/multipart"
+	"strings"
 	"time"
 )
 
+const LocalURL = "http://127.0.0.1:12283/api"
 const base = "https://immich.invalid/api"
 
+func (m *Immich) RestoreHashes(h map[string]string) { m.hashes = h }
+
 type Immich struct {
+	Local bool
 	Client
 	Key, Owner, AlbumID string
 	TagIDs              map[Label]string
@@ -21,7 +26,11 @@ type Immich struct {
 }
 
 func (m *Immich) request(method, path, kind string, body []byte, out any) error {
-	return m.call(method, base+path, kind, "x-api-key", m.Key, body, out)
+	root := base
+	if m.Local {
+		root = LocalURL
+	}
+	return m.call(method, root+path, kind, "x-api-key", m.Key, body, out)
 }
 func (m *Immich) get(path string, out any) error { return m.request("GET", path, "", nil, out) }
 func (m *Immich) Check() error {
@@ -60,9 +69,18 @@ func (m *Immich) Upload(owner string, data []byte) (string, error) {
 	stamp := time.Now().UTC().Format(time.RFC3339)
 	w.WriteField("fileCreatedAt", stamp)
 	w.WriteField("fileModifiedAt", stamp)
-	name := "fixture.png"
-	if bytes.HasPrefix(data, []byte("GIF")) {
+	var name string
+	kind := "IMAGE"
+	switch {
+	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):
+		name = "fixture.png"
+	case bytes.HasPrefix(data, []byte("GIF89a")), bytes.HasPrefix(data, []byte("GIF87a")):
 		name = "fixture.gif"
+	case len(data) >= 12 && string(data[4:8]) == "ftyp":
+		name = "fixture.mp4"
+		kind = "VIDEO"
+	default:
+		return "", ErrProvider
 	}
 	part, e := w.CreateFormFile("assetData", name)
 	if e != nil {
@@ -81,20 +99,32 @@ func (m *Immich) Upload(owner string, data []byte) (string, error) {
 	if m.hashes == nil {
 		m.hashes = map[string]string{}
 	}
-	m.hashes[base64.StdEncoding.EncodeToString(sum[:])] = providers.Sum(data)
+	m.hashes[base64.StdEncoding.EncodeToString(sum[:])] = kind + ":" + providers.Sum(data)
 	return result.ID, nil
 }
 func (m *Immich) Get(asset string) (providers.Asset, bool) {
 	var a struct {
-		ID, OwnerID, Checksum string
-		IsTrashed, IsOffline  *bool
-		Tags                  []struct{ ID, Value string }
+		ID, OwnerID, Checksum, Type string
+		IsTrashed, IsOffline        *bool
+		Tags                        []struct{ ID, Value string }
 	}
 	var albums []struct{ ID string }
 	if !id.MatchString(asset) || m.get("/assets/"+asset, &a) != nil || a.ID != asset || a.OwnerID != m.Owner || a.IsTrashed == nil || *a.IsTrashed || a.IsOffline == nil || *a.IsOffline || m.hashes[a.Checksum] == "" || m.get("/albums?assetId="+asset, &albums) != nil {
 		return providers.Asset{}, false
 	}
-	result := providers.Asset{ID: a.ID, Owner: a.OwnerID, Hash: m.hashes[a.Checksum]}
+	kind, hash, typed := strings.Cut(m.hashes[a.Checksum], ":")
+	if !typed {
+		// Early local builds persisted only a PNG or GIF digest.
+		hash = kind
+		kind = "IMAGE"
+		if hash != providers.Sum(providers.Fixture("green")) && hash != providers.Sum(providers.Fixture("gray")) && hash != providers.Sum(providers.Fixture("animation")) {
+			return providers.Asset{}, false
+		}
+	}
+	if a.Type != kind {
+		return providers.Asset{}, false
+	}
+	result := providers.Asset{ID: a.ID, Owner: a.OwnerID, Hash: hash}
 	for _, t := range a.Tags {
 		l := Label(t.Value)
 		if l.Confirmed() {

@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/sweeneyngo/fizz/internal/localimmich"
 	"github.com/sweeneyngo/fizz/internal/service"
 	"log"
 	"net"
@@ -17,6 +18,8 @@ func main() {
 	invite := flag.String("invite", "", "issue or rotate admin or member invite and revoke session")
 	file := flag.String("out", "", "new private invite file")
 	faults := flag.Bool("simulate", false, "enable fixture fault commands")
+	dir := flag.String("local-immich", "", "encrypted local Immich config directory")
+	key := flag.String("key", "", "server key file")
 	flag.Parse()
 	if *path == "" || *path == ":memory:" {
 		log.Fatal("use a persistent database")
@@ -35,6 +38,16 @@ func main() {
 		log.Fatal("cannot initialize database")
 	}
 	defer s.Close()
+	var cfg *localimmich.Config
+	if *dir != "" || *key != "" {
+		_, cfg, e = localimmich.Open(*dir, *key, false)
+		if e != nil {
+			log.Fatal("cannot load local Immich config")
+		}
+	}
+	if e = s.Bind(cfg); e != nil {
+		log.Fatal("check database destination and local configuration")
+	}
 	if *invite != "" {
 		w, e := os.OpenFile(*file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if e != nil {
@@ -50,7 +63,14 @@ func main() {
 	if e != nil || !net.ParseIP(host).IsLoopback() && os.Getenv("FIZZ_CONTAINER") != "1" {
 		log.Fatal("use loopback or private container network")
 	}
-	fmt.Println("Fizz fixture mode. No real provider access.")
+	if cfg != nil {
+		if !net.ParseIP(host).IsLoopback() {
+			log.Fatal("local Immich requires loopback")
+		}
+		fmt.Println("Fizz local Immich, synthetic source only")
+	} else {
+		fmt.Println("Fizz fixture mode. No real provider access.")
+	}
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()

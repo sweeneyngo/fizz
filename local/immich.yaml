@@ -1,0 +1,42 @@
+name: fizz-local
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?required}
+      DB_USERNAME: postgres
+      DB_DATABASE_NAME: immich
+      IMMICH_MACHINE_LEARNING_ENABLED: "false"
+      IMMICH_TELEMETRY_ENABLED: "false"
+    ports:
+      - "127.0.0.1:12283:2283"
+    volumes:
+      - media:/data
+      - cache:/cache
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+  redis:
+    image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+    restart: unless-stopped
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
+      POSTGRES_USER: postgres
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - db:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: unless-stopped
+volumes:
+  db:
+  media:
+  cache:
