@@ -71,8 +71,11 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 	if c.DryRun && c.Op != "approve" {
 		return errors.New("dry run requires approve")
 	}
-	if c.Source != "" && c.Source != "likes" && c.Source != "bookmarks" && !(c.Op == "list" && c.Source == "manual") {
+	if c.Op != "personal" && c.Source != "" && c.Source != "likes" && c.Source != "bookmarks" && !(c.Op == "list" && c.Source == "manual") {
 		return errors.New("unknown source")
+	}
+	if c.Op == "personal" {
+		return s.personalCommand(u, c, out)
 	}
 	i := u.Queue[c.ID]
 	if i != nil && i.Import != nil && !owner {

@@ -64,34 +64,12 @@ func (m *Immich) Upload(owner string, data []byte) (string, error) {
 	if owner != m.Owner || m.Check() != nil || len(data) == 0 || len(data) > MaxImport {
 		return "", ErrAuth
 	}
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	stamp := time.Now().UTC().Format(time.RFC3339)
-	w.WriteField("fileCreatedAt", stamp)
-	w.WriteField("fileModifiedAt", stamp)
-	var name string
-	kind := "IMAGE"
-	switch {
-	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):
-		name = "fixture.png"
-	case bytes.HasPrefix(data, []byte{255, 216, 255}):
-		name = "import.jpg"
-	case bytes.HasPrefix(data, []byte("GIF89a")), bytes.HasPrefix(data, []byte("GIF87a")):
-		name = "fixture.gif"
-	case len(data) >= 12 && string(data[4:8]) == "ftyp":
-		name = "fixture.mp4"
-		kind = "VIDEO"
-	default:
-		return "", ErrProvider
-	}
-	part, e := w.CreateFormFile("assetData", name)
+	dataBody, contentType, kind, e := assetBody(data)
 	if e != nil {
-		return "", ErrProvider
+		return "", e
 	}
-	part.Write(data)
-	w.Close()
 	var result struct{ ID, Status string }
-	if e = m.request("POST", "/assets", w.FormDataContentType(), buf.Bytes(), &result); e != nil {
+	if e = m.request("POST", "/assets", contentType, dataBody, &result); e != nil {
 		return "", e
 	}
 	if !id.MatchString(result.ID) || result.Status != "created" && result.Status != "duplicate" {
@@ -173,3 +151,35 @@ func (m *Immich) Place(asset, album string) error {
 }
 
 var _ providers.Destination = (*Immich)(nil)
+
+func assetBody(data []byte) ([]byte, string, string, error) {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	stamp := time.Now().UTC().Format(time.RFC3339)
+	w.WriteField("fileCreatedAt", stamp)
+	w.WriteField("fileModifiedAt", stamp)
+	var name string
+	kind := "IMAGE"
+	switch {
+	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):
+		name = "fixture.png"
+	case bytes.HasPrefix(data, []byte{255, 216, 255}):
+		name = "import.jpg"
+	case bytes.HasPrefix(data, []byte("GIF89a")), bytes.HasPrefix(data, []byte("GIF87a")):
+		name = "fixture.gif"
+	case len(data) >= 12 && string(data[4:8]) == "ftyp":
+		name = "fixture.mp4"
+		kind = "VIDEO"
+	default:
+		return nil, "", "", ErrProvider
+	}
+	part, e := w.CreateFormFile("assetData", name)
+	if e != nil {
+		return nil, "", "", ErrProvider
+	}
+	if _, e = part.Write(data); e != nil || w.Close() != nil {
+		return nil, "", "", ErrProvider
+	}
+
+	return buf.Bytes(), w.FormDataContentType(), kind, nil
+}

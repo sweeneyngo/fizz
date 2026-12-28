@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/sweeneyngo/fizz/internal/contracts"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"golang.org/x/term"
 	"io"
@@ -30,6 +31,12 @@ const usage = `Fizz | private media review
   jobs [--watch]                cancel ID | dismiss ID
   immich-check                  verify local test album (read-only)
   probe https://HOST            check personal Immich (hidden API key)
+Personal Immich (Mac admin)
+  personal connect https://HOST --confirm   create private Fizz Test album
+  personal status                verify album privacy and owner
+  personal test --confirm        upload a generated PNG
+  personal upload ID --confirm   send one reviewed manual import
+  personal disconnect --confirm  forget key locally, keep remote files
 Private X links
   x setup                       register public client ID locally
   x connect --confirm           confirm approved use and existing spend limits
@@ -68,6 +75,13 @@ func parse(args []string) (c Command, j bool, e error) {
 	case "label", "thresholds":
 		c.ID = take()
 		c.Value = take()
+	case "personal":
+		c.Value = take()
+		if c.Value == "connect" {
+			c.Source = take()
+		} else if c.Value == "upload" {
+			c.ID = take()
+		}
 	case "simulate":
 		c.Value = take()
 		c.ID = take()
@@ -79,7 +93,10 @@ func parse(args []string) (c Command, j bool, e error) {
 	f := flag.NewFlagSet("fizz", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	for k, p := range map[string]*string{"source": &c.Source, "album": &c.Album, "status": &c.Status, "since": &c.Since, "file": &c.File, "user": &c.User} {
-		f.StringVar(p, k, "", "")
+		if c.Op == "personal" && k == "source" {
+			continue
+		}
+		f.StringVar(p, k, *p, "")
 	}
 	for k, p := range map[string]*bool{"json": &j, "all": &c.All, "confirm": &c.Confirm, "enabled": &c.Enabled, "disabled": &c.Disabled, "dry-run": &c.DryRun} {
 		f.BoolVar(p, k, false, "")
@@ -106,6 +123,19 @@ func run(args []string) error {
 	c, j, e := parse(args)
 	if e != nil {
 		return e
+	}
+	if c.Op == "personal" && c.Value == "connect" {
+		if !c.Confirm || !contracts.ValidOrigin(c.Source) || os.Getenv("FIZZ_URL") != "http://127.0.0.1:18787" || !term.IsTerminal(0) {
+			return errors.New("use local/fizz admin personal connect https://HOST --confirm in Terminal")
+		}
+		fmt.Fprintf(os.Stderr, "Create a private Fizz Test album at %s and save the key encrypted on this Mac. API key (hidden): ", c.Source)
+		key, err := term.ReadPassword(0)
+		fmt.Fprintln(os.Stderr)
+		if err != nil || len(key) == 0 {
+			return errors.New("API key required")
+		}
+		c.PersonalKey = string(key)
+		clear(key)
 	}
 	return request(c, j, nil, nil)
 }

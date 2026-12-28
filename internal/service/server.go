@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/sweeneyngo/fizz/internal/contracts"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"github.com/sweeneyngo/fizz/internal/localimmich"
 	"github.com/sweeneyngo/fizz/internal/providers"
@@ -19,12 +20,14 @@ import (
 )
 
 type Server struct {
-	x      *liveX
-	mu     sync.Mutex
-	db     *sql.DB
-	faults bool
-	local  *localimmich.Config
-	model  providers.Classifier
+	personalVault     *contracts.Vault
+	personalTransport http.RoundTripper
+	x                 *liveX
+	mu                sync.Mutex
+	db                *sql.DB
+	faults            bool
+	local             *localimmich.Config
+	model             providers.Classifier
 }
 
 func Open(path string, faults bool) (*Server, error) {
@@ -285,7 +288,7 @@ func (s *Server) attach(tx *sql.Tx, u *Account) {
 }
 func audited(op string) bool {
 	switch op {
-	case "import", "rescore", "thresholds", "queue", "cancel", "connect", "disconnect", "config", "sync", "approve", "dismiss", "retry", "label", "pause", "resume", "reconcile":
+	case "personal", "import", "rescore", "thresholds", "queue", "cancel", "connect", "disconnect", "config", "sync", "approve", "dismiss", "retry", "label", "pause", "resume", "reconcile":
 		return true
 	}
 	return false
