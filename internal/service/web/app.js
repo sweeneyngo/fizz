@@ -205,8 +205,16 @@ const nameOf = (r) =>
   " · " +
   r.ID.slice(-6).toUpperCase();
 const from = (s) =>
-  (s.includes("likes") ? icon("heart") + " Like " : "") +
-  (s.includes("bookmarks") ? icon("bookmark") + " Bookmark" : "");
+  [
+    ["likes", "heart", "Like"],
+    ["bookmarks", "bookmark", "Bookmark"],
+  ]
+    .map(([key, symbol, label]) =>
+      s.includes(key)
+        ? `<span class="source" role="img" title="${label}" aria-label="${label}">${icon(symbol)}</span>`
+        : "",
+    )
+    .join("");
 const badge = (r) =>
   `<span class="pill ${esc(r.State)}">${esc(title(r.State))}</span>`;
 let notice;
@@ -232,6 +240,8 @@ async function api(Op, params = {}) {
     }
     throw new Error((await res.text()).trim());
   }
+  if (/^(image\/(jpeg|png)|video\/mp4)$/.test(res.headers.get("Content-Type")))
+    return res.blob();
   return res.json();
 }
 async function run(fn) {
@@ -252,8 +262,14 @@ async function run(fn) {
 async function pair() {
   const result = await api("pair");
   sessionStorage.tab = result.key;
-  $("code").textContent =
-    "~/code/personal/fizz/local/fizz admin ui " + result.code;
+  const command = () => {
+    $("code").textContent =
+      "~/code/personal/fizz/local/fizz admin ui " +
+      result.code +
+      ($("thumbs").checked ? " --thumbnails" : "");
+  };
+  $("thumbs").onchange = command;
+  command();
   $("status").textContent = "";
 }
 let expiry;
@@ -269,11 +285,7 @@ async function load() {
   );
   $("pair").hidden = true;
   $("app").hidden = $("nav").hidden = false;
-  $("sync").textContent =
-    "Last full check · " +
-    date(snap.Refreshed) +
-    " · Daily checks " +
-    (snap.Scheduled ? "on" : "off");
+  clearPhotos();
   render();
 }
 const print = `<svg class="print" aria-hidden="true" viewBox="0 0 440 240" preserveAspectRatio="xMidYMid slice">
@@ -334,6 +346,7 @@ function render() {
     );
   if (!selected) $("board").classList.remove("open");
   detail(selected);
+  loadPhotos(list.slice(0, limit));
 }
 function operations(r) {
   if (!r.CurrentSources) return "";
@@ -343,7 +356,7 @@ function operations(r) {
   if (!snap.Queued[r.ID]) return "";
   let buttons = "";
   if (r.State === "review")
-    buttons = `<div class="choices">${["SFW", "NSFW"].map((l) => `<button data-action="resolve" data-label="${l}">Label ${l} ${icon("arrow")}</button>`).join("")}</div>`;
+    buttons = `<div class="choices">${["SFW", "NSFW"].map((l) => `<button data-action="resolve" data-label="${l}">Import as ${l} ${icon("arrow")}</button>`).join("")}</div>`;
   if (r.State === "indexed") buttons = action("inspect", "Inspect link");
   if (["pending", "ready"].includes(r.State))
     buttons =
@@ -354,34 +367,136 @@ function operations(r) {
     (r.State === "attention" && r.Reason === "check-destination")
   )
     buttons = action("retry", "Review retry");
-  return `<div class="actions">${buttons}</div><div class="subactions">${!r.Destination && r.State !== "attention" ? action("skip", "Skip item", "text") : ""}<span class="footnote">${icon("lock")} Confirmation required</span></div>`;
+  return `<div class="actions">${buttons}</div><div class="subactions">${!r.Destination && r.State !== "attention" ? action("skip", "Skip item", "text") : ""}</div>`;
+}
+const photos = new Map();
+let previewURL;
+function endPreview() {
+  $("detail").querySelector("video")?.pause();
+  if (previewURL) URL.revokeObjectURL(previewURL);
+  previewURL = null;
+}
+function clearPhotos() {
+  endPreview();
+  for (const item of photos.values())
+    if (item.url) URL.revokeObjectURL(item.url);
+  photos.clear();
+}
+const eligible = (r) =>
+  r.CurrentSources &&
+  r.Key &&
+  [
+    "pending",
+    "review",
+    "ready",
+    "failed",
+    "imported",
+    "duplicate",
+    "skipped",
+    "attention",
+  ].includes(r.State);
+function paintPhoto(id, url) {
+  for (const el of document.querySelectorAll(".entry")) {
+    if (el.dataset.id === id)
+      el.querySelector(".thumb").innerHTML = `<img alt="" src="${url}">`;
+  }
+  if (selected?.ID === id && !previewURL) {
+    const hero = $("detail").querySelector(".hero");
+    if (hero && !hero.querySelector("img"))
+      hero.insertAdjacentHTML(
+        "afterbegin",
+        `<img class="poster" alt="" src="${url}">`,
+      );
+  }
+}
+// Only request visible thumbnails. Batch metadata reads for nearby entries.
+const visible = new IntersectionObserver((entries) => {
+  const ids = entries
+    .filter((e) => e.isIntersecting && e.target.isConnected)
+    .map((e) => e.target.dataset.id);
+  for (let i = 0; i < ids.length; i += 20) requestPhotos(ids.slice(i, i + 20));
+});
+async function requestPhotos(ids) {
+  for (const ID of ids) {
+    if (photos.has(ID) || !snap?.Thumbnails) continue;
+    if (!document.querySelector(`.entry[data-id="${CSS.escape(ID)}"]`))
+      continue;
+    const item = {};
+    photos.set(ID, item);
+    try {
+      const data = await api("thumbnail", {
+        ID,
+        Nearby: ids.filter((v) => v !== ID && !photos.has(v)),
+      });
+      if (photos.get(ID) !== item) return;
+      item.url = URL.createObjectURL(data);
+      paintPhoto(ID, item.url);
+    } catch (error) {
+      if (photos.get(ID) !== item) return;
+      item.error = error.message;
+      if (selected?.ID === ID && $("photoStatus"))
+        $("photoStatus").textContent = item.error;
+      if (!error.message.startsWith("Media")) return;
+    }
+  }
+}
+function loadPhotos(list) {
+  visible.disconnect();
+  if (!snap.Thumbnails) return;
+  const ids = new Set(list.filter(eligible).map((r) => r.ID));
+  for (const el of $("rows").querySelectorAll(".entry")) {
+    const id = el.dataset.id;
+    if (!ids.has(id)) continue;
+    const item = photos.get(id);
+    if (item?.url) paintPhoto(id, item.url);
+    else if (!item) visible.observe(el);
+  }
+}
+function showPreview(blob) {
+  endPreview();
+  previewURL = URL.createObjectURL(blob);
+  const hero = $("detail").querySelector(".hero");
+  hero.classList.add("playing");
+  const media = document.createElement(
+    blob.type === "video/mp4" ? "video" : "img",
+  );
+  media.controls = true;
+  media.playsInline = true;
+  media.muted = true;
+  media.alt = "Media preview";
+  media.src = previewURL;
+  media.onerror = () => {
+    if (media.isConnected)
+      notify("Preview unavailable in this browser. Open on X instead.");
+  };
+  hero.replaceChildren(media);
+  $("closePreview").hidden = false;
 }
 function detail(r) {
+  endPreview();
   if (!r) {
     $("detail").innerHTML =
       '<div class="empty">Select an entry to see its details.</div>';
     return;
   }
-  const review = r.State === "review";
-  const hints = {
-    review:
-      "Choose a tag, then confirm the download and import to your Immich library.",
-    pending: "Assess locally or import if classification succeeds.",
-    indexed:
-      "Inspect the link to check for attachments without downloading media.",
-    ready: "Confirm to download and save the tagged original to Immich.",
-  };
+  const link = /^[0-9]+$/.test(r.Post)
+    ? `<a class="text" href="https://x.com/i/status/${r.Post}" target="_blank" rel="noopener noreferrer">Open on X ↗</a>`
+    : "";
   const score =
     r.Risk != null ? "NSFW score " + (100 * r.Risk).toFixed(1) + "%" : "";
   $("detail").innerHTML =
     seal +
     `<button class="text close" id="back">${icon("back")} Back to list</button>
- <div class="hero">${print}${/^[0-9]+$/.test(r.Post) ? `<a class="reveal" href="https://x.com/i/status/${r.Post}" target="_blank" rel="noopener noreferrer">Open on X ↗</a>` : ""}</div>
- <div class="spread"><h2>${esc(nameOf(r))}</h2>${badge(r)}</div>
- <div class="meta">${from(r.CurrentSources || r.Sources)} · ${r.CurrentSources ? "Preview off" : "Past source"} ${r.Label && r.Label !== "review" ? " · " + esc(r.Label) : ""}</div>
- <div class="rule"></div><div class="spread" style="margin:0"><h3>${review && r.CurrentSources ? "Choose a label" : "Import details"}</h3><span class="score">${score}</span></div>
- <p class="hint">${esc((r.CurrentSources && hints[r.State]) || r.Reason || title(r.State))}</p>
+ <div class="hero">${print}${eligible(r) ? '<button class="reveal" data-action="preview">Preview</button>' : link}</div>
+ <button hidden id="closePreview" class="text">Close preview</button>
+ <div class="spread"><h2>${esc(nameOf(r))}</h2><span class="meta">${from(r.CurrentSources || r.Sources)} ${badge(r)}</span></div>
  ${operations(r)}
+ <details><summary>Details</summary>
+ <p class="hint">${[r.Label && r.Label !== "review" ? r.Label : "", score, r.Destination, r.CurrentSources ? "" : "Past source"].filter(Boolean).map(esc).join(" · ")}</p>
+ <p class="hint">${esc(r.Reason)}</p>
+ <p class="hint">Fizz ID ${esc(r.ID)} · Attempts ${r.Attempts}<br>Last full check · ${date(snap.Refreshed)}</p>
+ <p id="photoStatus" class="hint">${esc(photos.get(r.ID)?.error)}</p>
+ ${link}</details>
  <details id="activity"><summary>Activity</summary><div id="events"></div></details>`;
   $("activity").ontoggle = async (e) => {
     if (!e.target.open) return;
@@ -389,16 +504,14 @@ function detail(r) {
     el.textContent = "Loading…";
     try {
       const detail = await api("detail", { ID: r.ID });
-      el.innerHTML =
-        `<p class="hint">Fizz ID ${esc(r.ID)} · Attempts ${detail.Attempts}</p>` +
-        (detail.Events || [])
-          .slice()
-          .reverse()
-          .map(
-            (v) =>
-              `<p class="hint"><b>${esc(title(v.State))}</b> · ${date(v.At)}<br>${esc(v.Reason)}</p>`,
-          )
-          .join("");
+      el.innerHTML = (detail.Events || [])
+        .slice()
+        .reverse()
+        .map(
+          (v) =>
+            `<p class="hint"><b>${esc(title(v.State))}</b> · ${date(v.At)}<br>${esc(v.Reason)}</p>`,
+        )
+        .join("");
     } catch (error) {
       el.textContent = error.message;
     }
@@ -417,6 +530,10 @@ async function prepare(Action, Label = "") {
     refresh: [
       "Refresh links",
       "Read your likes and bookmarks from X. Update the current list and queue while keeping history. No media downloads.",
+    ],
+    preview: [
+      "Load preview",
+      "Download this attachment temporarily for playback or viewing in this tab. Nothing is imported to Immich.",
     ],
     inspect: ["Inspect link", inspect],
     assess: ["Download & assess", assess],
@@ -447,7 +564,7 @@ async function prepare(Action, Label = "") {
     ],
   }[Action];
   const paid = !["skip", "reopen"].includes(Action);
-  const media = paid && r?.Key;
+  const media = paid && r?.Key && Action !== "preview";
   const result = await api("prepare", {
     Action,
     Label,
@@ -455,6 +572,8 @@ async function prepare(Action, Label = "") {
     Revision: r ? snap.Revisions[r.ID] : "",
   });
   ticket = result.ticket;
+  snap.Reserved = result.reserved;
+  snap.Pages = result.pages;
   $("prompt").textContent = cta + "?";
   $("explain").textContent =
     (r ? nameOf(r) + "\n" : "") +
@@ -515,35 +634,31 @@ document.addEventListener("click", (e) => {
     } else $("rows").querySelector(".selected").focus({ preventScroll: true });
     return;
   }
-  if (d.action) return run(() => prepare(d.action, d.label));
+  if (d.action) {
+    $("detail").querySelector("video")?.pause();
+    return run(() => prepare(d.action, d.label));
+  }
   switch (button.id) {
     case "more":
       limit += 50;
       render();
       break;
     case "back":
+      if (previewURL) render();
       $("board").classList.remove("open");
       $("rows").querySelector(".selected")?.focus();
       break;
     case "refresh":
       run(() => prepare("refresh"));
       break;
-    case "reload":
+    case "closePreview":
+      render();
+      break;
     case "connect":
       run(load);
       break;
     case "renew":
       run(pair);
-      break;
-    case "lock":
-      run(async () => {
-        try {
-          await api("lock");
-        } finally {
-          sessionStorage.removeItem("tab");
-          location.reload();
-        }
-      });
       break;
     case "cancel":
       $("dialog").close();
@@ -551,21 +666,44 @@ document.addEventListener("click", (e) => {
     case "yes":
       run(async () => {
         const Ticket = ticket;
+        endPreview();
         $("dialog").close();
         document.body.inert = true;
         notify("Working…");
         try {
           const result = await api("confirm", { Ticket });
+          if (result instanceof Blob) {
+            showPreview(result);
+            notify("");
+            return;
+          }
           notify(result.message || "Saved. Check history for the outcome.");
         } finally {
           document.body.inert = false;
-          $("board").classList.remove("open");
-          await load();
+          if (!previewURL) {
+            $("board").classList.remove("open");
+            await load();
+          }
         }
       });
       break;
   }
 });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && e.shiftKey && snap && !busy) {
+    clearPhotos();
+    $("app").hidden = true;
+    run(async () => {
+      try {
+        await api("lock");
+      } finally {
+        sessionStorage.removeItem("tab");
+        location.reload();
+      }
+    });
+  }
+});
+window.addEventListener("pagehide", clearPhotos);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });

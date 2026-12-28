@@ -91,3 +91,22 @@ func TestLongLookup(t *testing.T) {
 		t.Fatal(posts, e)
 	}
 }
+
+func TestNoPosterFallback(t *testing.T) {
+	for _, raw := range []string{"", "https://evil.invalid/media/a.jpg", "https://pbs.twimg.com@evil.invalid/media/a.jpg", "https://pbs.twimg.com/media/%2e%2e/a.jpg", "http://pbs.twimg.com/media/a.jpg", "https://pbs.twimg.com/media/a.mp4"} {
+		f := XAttachment{poster: raw, Kind: "photo", target: "https://pbs.twimg.com/media/original.jpg"}
+		if _, err := f.Thumbnail(fake(func(*http.Request) (int, string) { t.Fatal("non-poster URL used"); return 500, "" })); err == nil {
+			t.Error("invalid poster accepted")
+		}
+	}
+	f := XAttachment{poster: "https://pbs.twimg.com/media/example.jpg?name=orig"}
+	_, err := f.Thumbnail(fake(func(r *http.Request) (int, string) {
+		if r.URL.String() != "https://pbs.twimg.com/media/example?format=jpg&name=small" {
+			t.Error("unexpected size")
+		}
+		return 200, strings.Repeat("a", 513<<10)
+	}))
+	if err != errOversize {
+		t.Error("oversized poster")
+	}
+}

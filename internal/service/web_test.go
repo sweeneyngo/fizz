@@ -17,7 +17,7 @@ type testTab struct {
 	key string
 }
 
-func (b *testTab) send(body any, code int, target any) {
+func (b *testTab) send(body any, code int, target any) *httptest.ResponseRecorder {
 	b.t.Helper()
 	data, _ := json.Marshal(body)
 	r := httptest.NewRequest("POST", origin+"/ui/api", bytes.NewReader(data))
@@ -29,8 +29,10 @@ func (b *testTab) send(body any, code int, target any) {
 	if w.Code != code || target != nil && json.Unmarshal(w.Body.Bytes(), target) != nil {
 		b.t.Fatalf("expected %d, got %d", code, w.Code)
 	}
+	return w
 }
-func pairTestTab(t *testing.T, s *Server) *testTab {
+func pairTestTab(t *testing.T, s *Server) *testTab { return pairWithPosters(t, s, false) }
+func pairWithPosters(t *testing.T, s *Server, thumbs bool) *testTab {
 	t.Helper()
 	b := &testTab{s, t, ""}
 	var pair struct{ Key, Code string }
@@ -41,7 +43,7 @@ func pairTestTab(t *testing.T, s *Server) *testTab {
 	if _, e := s.db.Exec("UPDATE users SET session=?,expires=? WHERE name='admin'", digest(session), time.Now().Unix()+500); e != nil {
 		t.Fatal(e)
 	}
-	data, _ := json.Marshal(Command{Op: "ui", ID: pair.Code})
+	data, _ := json.Marshal(Command{Op: "ui", ID: pair.Code, Enabled: thumbs})
 	r := httptest.NewRequest("POST", origin+"/command", bytes.NewReader(data))
 	r.Header.Set("Authorization", "Bearer "+session)
 	w := httptest.NewRecorder()
@@ -86,10 +88,11 @@ func TestReviewTab(t *testing.T) {
 	}
 	var snap uiSnapshot
 	b.send(uiRequest{Op: "read"}, 200, &snap)
-	if snap.Scheduled || len(snap.Queued) != 2 || snap.History.Bookmarks != 1 {
+	if snap.Thumbnails || len(snap.Queued) != 2 || snap.History.Bookmarks != 1 {
 		t.Fatal("snapshot")
 	}
 	id := snap.History.Rows[0].ID
+	b.send(uiRequest{Op: "thumbnail", ID: id}, 403, nil)
 	b.send(map[string]any{"Op": "import", "Confirm": true}, 400, nil)
 	b.send(uiRequest{Op: "prepare", Action: "schedule"}, 400, nil)
 	b.send(uiRequest{Op: "confirm"}, 403, nil)

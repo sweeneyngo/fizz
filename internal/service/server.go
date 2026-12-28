@@ -207,7 +207,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if c.Op == "ui" && s.x != nil {
-		s.pairUI(w, actor, hash, c.ID)
+		s.pairUI(w, actor, hash, c.ID, c.Enabled)
 		return
 	}
 	out, err := s.execute(tx, actor, c)

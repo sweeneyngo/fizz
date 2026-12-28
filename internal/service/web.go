@@ -23,6 +23,8 @@ type browserAccess struct {
 	code                  string
 	pairUntil, expires    time.Time
 	intent                *uiIntent
+	thumbnails            bool
+	posters               map[string]posterSource
 }
 type uiIntent struct {
 	command       Command
@@ -33,29 +35,30 @@ type uiIntent struct {
 type uiRequest struct {
 	Op, Action, ID, Ticket, Revision string
 	Label                            Label
+	Nearby                           []string
 }
 type uiSnapshot struct {
 	History         *HistoryReport
 	Revisions       map[string]string
 	Queued          map[string]bool
 	Refreshed       time.Time
-	Scheduled       bool
+	Thumbnails      bool
 	Reserved, Pages int
 	Expires         time.Time
 }
 
-func (s *Server) pairUI(w http.ResponseWriter, actor string, session []byte, code string) {
+func (s *Server) pairUI(w http.ResponseWriter, actor string, session []byte, code string, thumbs bool) {
 	a := &s.browser
 	if actor != "admin" || code == "" || a.code != code || !time.Now().Before(a.pairUntil) {
 		http.Error(w, "Expired or unknown pairing request. Reload the local Fizz page.", http.StatusForbidden)
 		return
 	}
-	*a = browserAccess{session: session, tab: a.pending, expires: time.Now().Add(12 * time.Hour)}
+	*a = browserAccess{thumbnails: thumbs, session: session, tab: a.pending, expires: time.Now().Add(12 * time.Hour)}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(Response{Message: "Paired this Fizz tab for up to 12 hours."})
 }
 func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -166,7 +169,13 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		if record.Day != now.UTC().Format(time.DateOnly) {
 			record.Pages = 0
 		}
-		send(uiSnapshot{out.History, versions, queued, h.Refreshed, record.Daily != nil, record.Budget.ReservedCents, record.Pages, a.expires})
+		send(uiSnapshot{out.History, versions, queued, h.Refreshed, a.thumbnails, record.Budget.ReservedCents, record.Pages, a.expires})
+	case "thumbnail":
+		if !a.thumbnails {
+			http.Error(w, "Thumbnails disabled.", 403)
+			return
+		}
+		s.webMedia(w, tx, h, record.Owner, req.ID, req.Nearby, true)
 	case "detail":
 		var out Response
 		if h.report(Command{Value: "detail", ID: req.ID}, &out) != nil {
@@ -186,7 +195,11 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.intent = &uiIntent{cmd, record.Owner, token(), version, now.Add(2 * time.Minute)}
-		send(map[string]string{"ticket": a.intent.ticket})
+		record.Budget.rollover(now)
+		if record.Day != now.UTC().Format(time.DateOnly) {
+			record.Pages = 0
+		}
+		send(map[string]any{"ticket": a.intent.ticket, "reserved": record.Budget.ReservedCents, "pages": record.Pages})
 	case "confirm":
 		intent := a.intent
 		if intent == nil || req.Ticket != intent.ticket {
@@ -197,6 +210,10 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		cmd := intent.command
 		if !now.Before(intent.until) || intent.owner != record.Owner || !bytes.Equal(intent.revision, h.uiRevision(h.find(cmd.ID))) {
 			http.Error(w, "This review changed or expired. Check it again.", 409)
+			return
+		}
+		if cmd.Value == "preview" {
+			s.webMedia(w, tx, h, record.Owner, cmd.ID, nil, false)
 			return
 		}
 		cmd.Confirm = true
@@ -239,6 +256,10 @@ func uiCommand(req uiRequest, h *historyIndex) (Command, error) {
 		return Command{}, invalid
 	}
 	switch req.Action {
+	case "preview":
+		if canPreview(row) {
+			return cmd, nil
+		}
 	case "inspect":
 		if row.State == "indexed" {
 			return cmd, nil
