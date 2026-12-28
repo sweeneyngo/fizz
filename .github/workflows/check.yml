@@ -24,6 +24,7 @@ jobs:
           ./setup member status | grep 'member'
           docker compose -p fizzreview exec -T fizz ffmpeg -v error -f lavfi -i color=green:s=64x64 -frames:v 1 -threads 1 -f image2pipe -c:v png pipe:1 > /tmp/green.png
           ./setup admin import /tmp/green.png | grep 'NSFW score'
+          ./setup admin import /tmp/green.png --json | python3 -c 'import json,sys; assert json.load(sys.stdin)["Message"].startswith("Exact duplicate")'
           ./setup member list --source manual | grep 'No matches'
           export COMPOSE_PROJECT_NAME=fizzreview
           docker compose restart

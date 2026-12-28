@@ -34,10 +34,16 @@ case ${1:-} in
  if [ "${1:-}" = import ]; then
   shift
   [ "$#" -gt 0 ] || { echo 'Supply one or more files.' >&2; exit 2; }
+  json=''
+  for path do
+   if [ "$path" = --json ]; then json=--json; fi
+  done
+  if [ "$#" -eq 1 ] && [ -n "$json" ]; then echo 'Supply a file.' >&2; exit 2; fi
   rc=0
   for path do
+   if [ "$path" = --json ]; then continue; fi
    if [ ! -f "$path" ] || [ -L "$path" ]; then echo 'Expected a regular file.' >&2; rc=1; continue; fi
-   cli import - < "$path" || rc=1
+   cli import - ${json:+"$json"} < "$path" || rc=1
   done
   exit "$rc"
  fi
