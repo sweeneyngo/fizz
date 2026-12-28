@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"time"
 
 	. "github.com/sweeneyngo/fizz/internal/domain"
@@ -64,6 +65,20 @@ func Similarity(a, b *ImportInfo) int {
 // Decode only the named demuxer from stdin. Bound the decoder's time, frame
 // count and output size. Never classify a partial sequence as safe.
 func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
+	return inspect(c, data, 0)
+}
+
+// InspectTimeline samples long MP4s for positive evidence of sensitivity.
+// The caller must never clear a sampled clip as safe.
+func InspectTimeline(c Classifier, data []byte, durationMS int64) (Attachment, bool, error) {
+	f, _, e := Inspect(c, data)
+	if e != nil || f.MIME != "video/mp4" || f.Risk != nil {
+		return f, false, e
+	}
+	f, _, e = inspect(c, data, max(2, int(durationMS/150000)+1))
+	return f, true, e
+}
+func inspect(c Classifier, data []byte, interval int) (Attachment, *ImportInfo, error) {
 	f := Attachment{ID: "1", Result: Result{Label: Review, Model: c.Version()}}
 	if len(data) < 12 || len(data) > MaxImport {
 		return f, nil, badMedia
@@ -115,7 +130,15 @@ func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
 			return f, nil, badMedia
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	timeout := 8 * time.Second
+	limit := 32
+	filter := "scale=224:224"
+	if interval > 0 {
+		timeout = 40 * time.Second
+		limit = 180
+		filter = "select='isnan(prev_selected_t)+gte(t-prev_selected_t," + strconv.Itoa(interval) + ")'," + filter
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	const size = 224 * 224 * 4
 	bin := "ffmpeg"
@@ -147,8 +170,11 @@ func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
 		input = []string{"-protocol_whitelist", "fd", "-f", "mov", "-fd", "0", "-i", "fd:"}
 	}
 	args := []string{"-nostdin", "-v", "error", "-xerror", "-max_alloc", "67108864", "-threads", "1"}
+	if interval > 2 {
+		input = append([]string{"-skip_frame", "nokey"}, input...)
+	}
 	args = append(args, input...)
-	args = append(args, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", "scale=224:224", "-fps_mode", "passthrough", "-frames:v", "33", "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1")
+	args = append(args, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", filter, "-fps_mode", "passthrough", "-frames:v", strconv.Itoa(limit+1), "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1")
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = []string{"LC_ALL=C"}
 	if file != nil {
@@ -165,7 +191,7 @@ func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
 	}
 	im := &image.RGBA{Pix: raw[:size], Stride: 896, Rect: image.Rect(0, 0, 224, 224)}
 	v := fingerprint(im)
-	if len(raw) > 32*size {
+	if len(raw) > limit*size {
 		return f, v, nil
 	}
 	var best Result

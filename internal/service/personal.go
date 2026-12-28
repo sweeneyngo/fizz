@@ -44,6 +44,9 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 		return internal
 	}
 	if c.Value == "disconnect" {
+		if s.x != nil {
+			s.x.candidates = nil
+		}
 		u.PersonalSeal = nil
 		out.Message = "Local grant cleared. Revoke the key in Immich. No remote changes."
 		return nil
@@ -71,6 +74,10 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 		return errors.New("run personal connect first")
 	}
 	switch c.Value {
+	case "x-import", "x-reconcile", "x-long", "x-verify":
+		return s.xTransfer(u, c, out, &r, api)
+	case "x-scan":
+		return s.scanX(u, p, out)
 	case "tags":
 		if c.Enabled == c.Disabled {
 			return errors.New("choose --enabled or --disabled")

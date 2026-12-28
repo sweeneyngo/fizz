@@ -3,6 +3,7 @@ package providers
 import (
 	"bytes"
 	. "github.com/sweeneyngo/fizz/internal/domain"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,5 +51,44 @@ func TestTailIndexMovie(t *testing.T) {
 	}
 	if _, _, e = Inspect(Mock{}, b); e != nil {
 		t.Fatal("MP4 index at end", e)
+	}
+}
+
+type timeline struct {
+	n    int
+	risk float64
+}
+
+func (*timeline) Version() string { return "timeline" }
+func (c *timeline) Predict(_ image.Image) (Result, error) {
+	c.n++
+	p := 0.01
+	if c.n >= 3 {
+		p = c.risk
+	}
+	return Result{Risk: &p, Model: c.Version()}, nil
+}
+func TestTimeline(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("needs ffmpeg")
+	}
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	if exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=96x96:rate=10:duration=6", "-c:v", "mpeg4", "-threads", "1", "-movflags", "+faststart", path).Run() != nil {
+		t.Fatal("fixture")
+	}
+	data, _ := os.ReadFile(path)
+	c := &timeline{risk: .97}
+	f, _, err := Inspect(c, data)
+	if err != nil || f.Risk != nil || c.n != 0 {
+		t.Fatal("manual import cap")
+	}
+	f, sampled, err := InspectTimeline(c, data, 6000)
+	if err != nil || f.Risk == nil || *f.Risk != .97 || !sampled || c.n < 3 {
+		t.Fatal("missed late risk", err, c.n)
+	}
+	c.n = 0
+	_, sampled, err = InspectTimeline(c, data, 600000)
+	if err != nil || !sampled || c.n == 0 {
+		t.Fatal("long duration", err, c.n)
 	}
 }
