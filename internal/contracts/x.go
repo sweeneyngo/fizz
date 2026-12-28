@@ -111,6 +111,12 @@ func (x *X) Links(source, cursor string) ([]string, string, error) {
 	return x.Page(source, cursor, 10)
 }
 func (x *X) Page(source, cursor string, size int) ([]string, string, error) {
+	return x.page(source, cursor, size, false)
+}
+func (x *X) MembershipPage(source, cursor string) ([]string, string, error) {
+	return x.page(source, cursor, 10, true)
+}
+func (x *X) page(source, cursor string, size int, strict bool) ([]string, string, error) {
 	if size < 5 || size > 100 {
 		return nil, "", ErrProvider
 	}
@@ -128,7 +134,7 @@ func (x *X) Page(source, cursor string, size int) ([]string, string, error) {
 	if cursor != "" {
 		q.Set("pagination_token", cursor)
 	}
-	return x.linkPage("/users/"+x.Owner+path+"?"+q.Encode(), size)
+	return x.linkPage("/users/"+x.Owner+path+"?"+q.Encode(), size, strict)
 }
 
 // Compare the grant with the pinned owner and ask for the provider default
@@ -141,9 +147,9 @@ func (x *X) CheckBookmarks() ([]string, string, error) {
 	if me.Data.ID != x.Owner {
 		return nil, "", ErrAuth
 	}
-	return x.linkPage("/users/"+x.Owner+"/bookmarks", 100)
+	return x.linkPage("/users/"+x.Owner+"/bookmarks", 100, false)
 }
-func (x *X) linkPage(endpoint string, size int) ([]string, string, error) {
+func (x *X) linkPage(endpoint string, size int, strict bool) ([]string, string, error) {
 	var r struct {
 		Data []struct{ ID string }
 		Meta *struct {
@@ -155,7 +161,7 @@ func (x *X) linkPage(endpoint string, size int) ([]string, string, error) {
 	if e := x.get(endpoint, &r); e != nil {
 		return nil, "", e
 	}
-	if r.Meta == nil || r.Meta.Count != nil && *r.Meta.Count != len(r.Data) || len(r.Errors) > 0 || len(r.Data) > size || len(r.Meta.Next) > 2048 {
+	if r.Meta == nil || strict && r.Meta.Count == nil || r.Meta.Count != nil && *r.Meta.Count != len(r.Data) || len(r.Errors) > 0 || len(r.Data) > size || len(r.Meta.Next) > 2048 {
 		return nil, "", ErrProvider
 	}
 	var ids []string
