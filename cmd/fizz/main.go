@@ -51,6 +51,17 @@ Private X links
   x sync [--source likes|bookmarks]    read latest ten results per source
   x more --source likes|bookmarks      read the next ten
   x list [--source likes|bookmarks]    list private post links
+X import history (Mac admin)
+  x history [--status STATE] [--source likes|bookmarks] [--page N]
+  x queue | x review | x detail ID   pending work, review list, or full timeline
+  x backfill --source likes|bookmarks|folders [--restart] [--page-size N] --confirm   save one older page of links
+  x inspect [ID] --confirm       check post metadata, no media download
+  x assess ID --confirm         classify a single attachment without uploading
+  x import ID --confirm         approve one attachment for the Immich library
+  x retry ID --confirm          retry a failed step
+  x resolve ID SFW|NSFW --confirm   approve a reviewed file for the library
+  x skip ID --confirm | x reopen ID --confirm
+  --budget-cents N --day-limit N    local cumulative caps for this request only
 Generated test workflow
   login                         read one-time invite from stdin
   connect x|immich              disconnect x|immich
@@ -92,13 +103,32 @@ func parse(args []string) (c Command, j bool, e error) {
 	case "simulate":
 		c.Value = take()
 		c.ID = take()
-	case "config", "connect", "disconnect", "x":
+	case "x":
+		c.Value = take()
+		switch c.Value {
+		case "detail", "inspect", "assess", "import", "retry", "resolve", "skip", "reopen":
+			c.ID = take()
+		}
+		if c.Value == "resolve" {
+			c.Label = Label(take())
+		}
+	case "config", "connect", "disconnect":
 		c.Value = take()
 	case "queue", "cancel", "rescore", "approve", "dismiss", "show", "retry":
 		c.ID = take()
 	}
 	f := flag.NewFlagSet("fizz", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	if c.Op == "x" || c.Op == "personal" && (c.Value == "x-reconcile" || c.Value == "x-long") {
+		f.IntVar(&c.BudgetCents, "budget-cents", 0, "")
+		f.IntVar(&c.DayLimit, "day-limit", 0, "")
+	}
+	if c.Op == "x" {
+		f.BoolVar(&c.Restart, "restart", false, "")
+
+		f.IntVar(&c.PageSize, "page-size", 0, "")
+		f.IntVar(&c.Page, "page", 0, "")
+	}
 	for k, p := range map[string]*string{"source": &c.Source, "album": &c.Album, "status": &c.Status, "since": &c.Since, "file": &c.File, "user": &c.User} {
 		if c.Op == "personal" && k == "source" {
 			continue

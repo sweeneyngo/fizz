@@ -16,6 +16,9 @@ import (
 )
 
 func (s *Server) mediaLookup(u *Account, selected []string, long map[string]bool) (map[string]contracts.XPost, error) {
+	return s.lookupWithLimits(u, selected, long, maxCents, pageLimit)
+}
+func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string]bool, maxCents, pageLimit int) (map[string]contracts.XPost, error) {
 	x := s.x
 	if x == nil || u.User != "admin" || u.Paused {
 		return nil, notConnected
@@ -99,7 +102,19 @@ func (s *Server) scanX(u *Account, p *contracts.Personal, out *Response) error {
 	if err != nil {
 		return err
 	}
-	return s.handles(u, p, out, posts, false)
+	if err := s.handles(u, p, out, posts, false); err != nil {
+		return err
+	}
+	var record xRecord
+	if s.x.read(u.tx, u.User, &record) != nil {
+		return internal
+	}
+	h, err := s.x.index(u.tx, u.User, &record)
+	if err != nil {
+		return err
+	}
+	h.observe(posts)
+	return s.x.write(u.tx, historyKey(u.User, record.Owner), h)
 }
 func (s *Server) handles(u *Account, p *contracts.Personal, out *Response, posts map[string]contracts.XPost, long bool) error {
 	var record xRecord
@@ -128,6 +143,10 @@ func (s *Server) handles(u *Account, p *contracts.Personal, out *Response, posts
 }
 
 type mediaCandidate struct {
+	digests     map[string]string
+	row         *HistoryRow
+	assess      bool
+	override    Label
 	owner       string
 	destination [3]string
 	post        contracts.XPost
@@ -138,6 +157,7 @@ type mediaCandidate struct {
 // Keep encrypted evidence separate from revocable credentials. Neither X nor
 // Immich disconnect should destroy the only map of copies requiring review.
 type xCopy struct {
+	Direct                                                                   bool
 	XOwner, Post, Author, Key, Owner, Origin, Album, Asset, Digest, Checksum string
 	Label                                                                    Label
 	Model                                                                    string
@@ -155,6 +175,12 @@ func (x *liveX) ledger(u *Account) (copyLedger, error) {
 	return ledger, nil
 }
 
+func (v *xCopy) destination(p *contracts.Personal) *contracts.Personal {
+	if v.Direct {
+		return p.Library()
+	}
+	return p
+}
 func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalRecord, api *contracts.Client) error {
 	if s.x == nil {
 		return notConnected
@@ -166,14 +192,14 @@ func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalReco
 	store := "media:" + u.User
 	p := &r.Connection
 	for _, v := range ledger {
-		if v.Owner != p.Owner || v.Origin != p.Origin || v.Album != p.Album {
+		if v.Owner != p.Owner || v.Origin != p.Origin || !v.Direct && v.Album != p.Album {
 			return errors.New("tracked media belongs to a different destination")
 		}
 	}
 	if c.Value == "x-verify" {
 		counts := map[Label]int{}
 		for _, v := range ledger {
-			ok, err := p.VerifyLabel(api, v.Asset, v.Checksum, v.Label)
+			ok, err := v.destination(p).VerifyLabel(api, v.Asset, v.Checksum, v.Label)
 			if err != nil || !ok {
 				return errors.New("could not verify all Immich copies and tags")
 			}
@@ -193,7 +219,10 @@ func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalReco
 	}
 	var err error
 	if c.Value == "x-reconcile" || c.Value == "x-long" {
-		err = s.reconcileX(u, out, ledger, p, api, c.Value == "x-long")
+		if e := requestLimits(&c); e != nil {
+			return e
+		}
+		err = s.reconcileX(u, out, ledger, p, api, c)
 	} else {
 		candidate, ok := s.x.candidates[c.ID]
 		if !ok || time.Now().After(candidate.until) {
@@ -222,7 +251,27 @@ func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalReco
 		if e := p.Permissions(api, true); e != nil {
 			return e
 		}
+		h, e := s.x.index(u.tx, u.User, &record)
+		if e != nil {
+			return e
+		}
+		h.observe(map[string]contracts.XPost{candidate.post.ID: candidate.post})
+		row := h.Rows[candidate.post.ID+"/"+candidate.file.Key]
+		if row == nil || row.State == "skipped" {
+			return errors.New("reopen this entry before importing")
+		}
+		candidate.row = row
+		candidate.digests = h.Digests
+		row.Attempts++
+		row.Action = "pilot"
 		err = s.copyX(u, out, ledger, p, api, candidate)
+		if err != nil {
+			setState(row, "failed", err.Error())
+		}
+		h.mergeCopies(ledger, record.Owner)
+		if s.x.write(u.tx, historyKey(u.User, record.Owner), h) != nil {
+			return internal
+		}
 	}
 	if s.x.write(u.tx, store, ledger) != nil {
 		return internal
@@ -237,18 +286,21 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		return errors.New("source needs reconciliation")
 	}
 	if v != nil && v.Verified {
-		ok, e := p.VerifyLabel(api, v.Asset, v.Checksum, v.Label)
+		ok, e := v.destination(p).VerifyLabel(api, v.Asset, v.Checksum, v.Label)
 		if e != nil || !ok {
 			return errors.New("existing label or album changed, review manually")
 		}
 		out.Message = "Existing upload and label verified."
 		return nil
 	}
+	if v != nil && v.Direct != p.IsLibrary() {
+		return errors.New("retry at original destination")
+	}
 	tracked := map[string]bool{a.post.ID: true}
 	for _, old := range ledger {
 		tracked[old.Post] = true
 	}
-	if len(tracked) > 20 {
+	if !p.IsLibrary() && len(tracked) > 20 {
 		return errors.New("this pilot tracks at most 20 source posts")
 	}
 	data, e := a.file.Download(s.x.transport)
@@ -264,11 +316,36 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		return errors.New("media failed local inspection")
 	}
 	u.decide(&f)
-	if !eligibleLabel(f.Label, a.post.Sensitive, sampled) {
+	if a.row != nil {
+		previous := a.digests[a.row.ID]
+		if a.digests != nil {
+			a.digests[a.row.ID] = sum
+		}
+		if previous != "" && previous != sum {
+			a.row.Override = ""
+			setState(a.row, "review", "Attachment changed. Review again.")
+			return nil
+		}
+		a.row.Risk = f.Risk
+		a.row.Model = f.Model
+		a.row.Label = f.Label
+	}
+	if a.override.Confirmed() {
+		f.Label = a.override
+	}
+
+	if !a.override.Confirmed() && !eligibleLabel(f.Label, a.post.Sensitive, sampled) {
 		out.Message = "Review required. No score."
 		if f.Risk != nil {
 			out.Message = fmt.Sprintf("Review required. Risk %.1f%%, sampled=%t, sensitive hint=%t", *f.Risk*100, sampled, a.post.Sensitive)
 		}
+		if a.row != nil {
+			setState(a.row, "review", out.Message)
+		}
+		return nil
+	}
+	if a.assess {
+		setState(a.row, "ready", "Classified locally. Awaiting import approval.")
 		return nil
 	}
 	if time.Now().After(a.until) {
@@ -277,13 +354,16 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	if v == nil {
 		for _, old := range ledger {
 			if old.Digest == sum {
+				if a.row != nil {
+					setState(a.row, "duplicate", "Already tracked by Fizz")
+				}
 				out.Message = "Duplicate content. Existing copy left unchanged."
 				return nil
 			}
 		}
 		digest := sha1.Sum(data)
 		v = &xCopy{
-			XOwner: a.owner, Post: a.post.ID, Key: a.file.Key, Author: a.post.Author,
+			Direct: p.IsLibrary(), XOwner: a.owner, Post: a.post.ID, Key: a.file.Key, Author: a.post.Author,
 			Owner: p.Owner, Origin: p.Origin, Album: p.Album,
 			Digest: sum, Checksum: base64.StdEncoding.EncodeToString(digest[:]),
 			Model: f.Model, Label: f.Label, Checked: time.Now(),
@@ -302,6 +382,9 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		return e
 	}
 	if !created && !resumed {
+		if a.row != nil {
+			setState(a.row, "duplicate", "Existing library asset left unchanged")
+		}
 		out.Message = "Immich duplicate. Existing tags left unchanged."
 		return nil
 	}
@@ -334,7 +417,8 @@ func sourceState(v *xCopy, p contracts.XPost) string {
 	return "changed"
 }
 
-func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *contracts.Personal, api *contracts.Client, long bool) error {
+func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *contracts.Personal, api *contracts.Client, c Command) error {
+	long := c.Value == "x-long"
 	if len(ledger) == 0 && !long {
 		out.Message = "No tracked copies."
 		return nil
@@ -347,6 +431,18 @@ func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *con
 			seen[v.Post] = true
 		}
 	}
+	remainingPosts := 0
+	if !long && len(ids) > 20 {
+		oldest := map[string]time.Time{}
+		for _, v := range ledger {
+			if at, ok := oldest[v.Post]; !ok || v.Checked.Before(at) {
+				oldest[v.Post] = v.Checked
+			}
+		}
+		sort.Slice(ids, func(i, j int) bool { return oldest[ids[i]].Before(oldest[ids[j]]) })
+		remainingPosts = len(ids) - 20
+		ids = ids[:20]
+	}
 	sort.Strings(ids)
 	var filter map[string]bool
 	if long {
@@ -354,7 +450,7 @@ func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *con
 		ids = nil
 		s.x.candidates = map[string]mediaCandidate{}
 	}
-	posts, err := s.mediaLookup(u, ids, filter)
+	posts, err := s.lookupWithLimits(u, ids, filter, c.BudgetCents, c.DayLimit)
 	if err != nil {
 		return err
 	}
@@ -375,8 +471,19 @@ func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *con
 		}
 		out.Message = " " + out.Message
 	}
+	var record xRecord
+	if s.x.read(u.tx, u.User, &record) != nil {
+		return internal
+	}
+	h, e := s.x.index(u.tx, u.User, &record)
+	if e != nil {
+		return e
+	}
 	current, alerts := 0, 0
 	for key, v := range ledger {
+		if _, ok := posts[v.Post]; !ok {
+			continue
+		}
 		v.Checked = time.Now().UTC()
 		v.Status = sourceState(v, posts[v.Post])
 		if v.Status != "current" {
@@ -387,17 +494,19 @@ func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *con
 			}
 		}
 		if v.Status == "current" {
-			ok, e := p.VerifyLabel(api, v.Asset, v.Checksum, v.Label)
+			ok, e := v.destination(p).VerifyLabel(api, v.Asset, v.Checksum, v.Label)
 			if e != nil || !ok {
 				v.Status = "check-destination"
 			} else {
 				v.Verified = true
+				setState(h.row(v.Post, v.Key), "imported", "Checksum and label verified")
 				v.ActionSince = time.Time{}
 				current++
 				continue
 			}
 		}
-		if p.VerifiedTrashed(api, v.Asset, v.Checksum) {
+		if v.destination(p).VerifiedTrashed(api, v.Asset, v.Checksum) {
+			setState(h.row(v.Post, v.Key), "removed", "Matching original verified in trash")
 			delete(ledger, key)
 			for handle, a := range s.x.candidates {
 				if a.post.ID == v.Post {
@@ -412,6 +521,13 @@ func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *con
 		}
 		out.Message += fmt.Sprintf("\nReview now: asset %s (%s), flagged %s. Review by %s", v.Asset, v.Status, v.ActionSince.Format(time.RFC3339), v.ActionSince.Add(24*time.Hour).Format(time.RFC3339))
 	}
+	h.mergeCopies(ledger, record.Owner)
+	if s.x.write(u.tx, historyKey(u.User, record.Owner), h) != nil {
+		return internal
+	}
 	out.Message = fmt.Sprintf("Verified %d copies, %d need attention. No deletions.", current, alerts) + out.Message
+	if remainingPosts > 0 {
+		out.Message += fmt.Sprintf("\n%d other posts. Repeat for the least recently checked batch.", remainingPosts)
+	}
 	return nil
 }

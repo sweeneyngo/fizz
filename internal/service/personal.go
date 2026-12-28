@@ -69,10 +69,13 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 				return e
 			}
 			for _, v := range ledger {
-				if p.Origin != v.Origin || p.Album != "" && (p.Album != v.Album || p.Owner != v.Owner) {
+				if p.Origin != v.Origin || p.Owner != "" && p.Owner != v.Owner || !v.Direct && p.Album != "" && p.Album != v.Album {
 					return errors.New("reconnect the original private Immich destination")
 				}
-				p.Album, p.Owner = v.Album, v.Owner
+				p.Owner = v.Owner
+				if !v.Direct {
+					p.Album = v.Album
+				}
 			}
 		}
 		if p.Album != "" {

@@ -122,14 +122,38 @@ func (i *Item) Move(to State) bool {
 }
 
 type Command struct {
+	Restart                                                 bool
+	BudgetCents, DayLimit, Page, PageSize                   int
+	Label                                                   Label
 	PersonalKey                                             string `json:",omitempty"`
 	Media                                                   []byte `json:"-"`
 	Op, User, ID, Source, Album, Status, Since, File, Value string
 	All, DryRun, Confirm, Enabled, Disabled                 bool
 }
+type HistoryEvent struct {
+	At            time.Time
+	State, Reason string
+}
+type HistoryRow struct {
+	Action                                                   string
+	Override                                                 Label
+	ID, Post, Key, Kind, State, Reason, Sources, Destination string
+	Label                                                    Label
+	Risk                                                     *float64
+	Model                                                    string
+	Attempts                                                 int
+	Events                                                   []HistoryEvent `json:",omitempty"`
+}
+type HistoryReport struct {
+	Posts, Likes, Bookmarks, Matches int
+	Counts                           map[string]int
+	More                             map[string]bool
+	Rows                             []HistoryRow
+}
 type Response struct {
-	Live            *XReport `json:",omitempty"`
-	Message, Launch string   `json:",omitempty"`
+	History         *HistoryReport `json:",omitempty"`
+	Live            *XReport       `json:",omitempty"`
+	Message, Launch string         `json:",omitempty"`
 	Items           []*Item
 	Status          []Status
 }

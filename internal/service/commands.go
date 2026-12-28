@@ -71,8 +71,11 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 	if c.DryRun && c.Op != "approve" {
 		return errors.New("dry run requires approve")
 	}
-	if c.Op != "personal" && c.Source != "" && c.Source != "likes" && c.Source != "bookmarks" && !(c.Op == "list" && c.Source == "manual") {
+	if !(c.Op == "x" && c.Value == "backfill" && c.Source == "folders") && c.Op != "personal" && c.Source != "" && c.Source != "likes" && c.Source != "bookmarks" && !(c.Op == "list" && c.Source == "manual") {
 		return errors.New("unknown source")
+	}
+	if c.Op == "x" {
+		return s.historyCommand(u, c, out)
 	}
 	if c.Op == "personal" {
 		return s.personalCommand(u, c, out)

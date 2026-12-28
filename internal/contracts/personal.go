@@ -17,6 +17,7 @@ import (
 const PersonalName = "Fizz Test"
 
 type Personal struct {
+	library                   bool
 	Origin, Key, Owner, Album string
 }
 type personalAlbum struct {
@@ -81,7 +82,14 @@ func (p *Personal) Create(c *Client) error {
 	}
 	return nil
 }
+
+// Library keeps the exact verified server and user but never adds to an album.
+func (p Personal) Library() *Personal { p.library = true; p.Album = ""; return &p }
+func (p *Personal) IsLibrary() bool   { return p.library }
 func (p *Personal) Check(c *Client) (int, error) {
+	if p.library && id.MatchString(p.Owner) {
+		return 0, p.identity(c)
+	}
 	if !id.MatchString(p.Owner) || !id.MatchString(p.Album) {
 		return 0, ErrAuth
 	}
@@ -148,6 +156,9 @@ func (p *Personal) send(c *Client, data []byte, asset *string, created *bool) er
 			*asset = r.ID
 		case "duplicate":
 			duplicate = true
+			if p.library {
+				break
+			}
 			ok, e := p.member(c, r.ID)
 			if e != nil || !ok {
 				return errors.New("existing asset outside Fizz Test left untouched")
@@ -169,6 +180,10 @@ func (p *Personal) send(c *Client, data []byte, asset *string, created *bool) er
 	}
 	if _, e = p.Check(c); e != nil {
 		return e
+	}
+	if p.library {
+		*asset = assetID
+		return nil
 	}
 	if !fresh {
 		ok, e := p.member(c, assetID)

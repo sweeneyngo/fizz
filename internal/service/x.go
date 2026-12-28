@@ -144,7 +144,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 			x.flow = nil
 		}
 		r = xRecord{Budget: r.Budget, Pages: r.Pages, Day: r.Day, RetryAt: r.RetryAt}
-		out.Message = "Local X tokens and links cleared. Revoke app access in X settings to end the provider grant."
+		out.Message = "Local X tokens and live window cleared. Encrypted history remains. Revoke app access in X settings to end the provider grant."
 		return out, x.write(tx, actor, &r)
 	case "list":
 		report()
@@ -240,6 +240,23 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 			return out, fmt.Errorf("%s: %w", source, e)
 		}
 		pages[source] = page{ids, next}
+	}
+	// Capture the previous window before replacing it. A sync never rewinds
+	// historical checkpoints, even when a refresh overlaps old pages.
+	if actor == "admin" {
+		h, err := x.index(tx, actor, &r)
+		if err != nil {
+			return out, internal
+		}
+		for src, page := range pages {
+			h.discover(src, page.ids)
+			if _, exists := h.Next[src]; !exists || c.Value == "more" && h.Next[src] == r.Next[src] {
+				h.Next[src] = page.next
+			}
+		}
+		if x.write(tx, historyKey(actor, r.Owner), h) != nil {
+			return out, internal
+		}
 	}
 	// Replace only complete requested windows. No partial update when the
 	// second source fails. A fresh sync starts a new recent-results window.

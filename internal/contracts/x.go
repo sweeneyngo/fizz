@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -107,25 +108,38 @@ func (x *X) get(path string, out any) error {
 	return e
 }
 func (x *X) Links(source, cursor string) ([]string, string, error) {
+	return x.Page(source, cursor, 10)
+}
+func (x *X) Page(source, cursor string, size int) ([]string, string, error) {
+	if size < 5 || size > 100 {
+		return nil, "", ErrProvider
+	}
 	path := map[string]string{"likes": "/liked_tweets", "bookmarks": "/bookmarks"}[source]
+	if source == "folders" {
+		path = "/bookmarks/folders"
+	}
+	if folder, ok := strings.CutPrefix(source, "folder/"); ok && numeric.MatchString(folder) {
+		path = "/bookmarks/folders/" + folder
+	}
 	if path == "" {
 		return nil, "", ErrProvider
 	}
-	q := url.Values{"max_results": {"10"}}
+	q := url.Values{"max_results": {strconv.Itoa(size)}}
 	if cursor != "" {
 		q.Set("pagination_token", cursor)
 	}
 	var r struct {
 		Data []struct{ ID string }
 		Meta *struct {
-			Next string `json:"next_token"`
+			Next  string `json:"next_token"`
+			Count *int   `json:"result_count"`
 		}
 		Errors []any
 	}
 	if e := x.get("/users/"+x.Owner+path+"?"+q.Encode(), &r); e != nil {
 		return nil, "", e
 	}
-	if r.Meta == nil || len(r.Errors) > 0 || len(r.Data) > 10 || len(r.Meta.Next) > 2048 {
+	if r.Meta == nil || r.Meta.Count != nil && *r.Meta.Count != len(r.Data) || len(r.Errors) > 0 || len(r.Data) > size || len(r.Meta.Next) > 2048 {
 		return nil, "", ErrProvider
 	}
 	var ids []string
