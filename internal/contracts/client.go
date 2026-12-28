@@ -52,6 +52,18 @@ func (c *Client) do(method, endpoint, kind, header, key string, body io.Reader, 
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
+	case http.StatusBadRequest:
+		// A failed refresh is not necessarily revocation. Only discard a grant
+		// when the token endpoint explicitly identifies it as invalid.
+		if method == http.MethodPost && endpoint == xBase+"/oauth2/token" {
+			var failure struct {
+				Error string `json:"error"`
+			}
+			data, err := io.ReadAll(io.LimitReader(res.Body, 8193))
+			if err == nil && len(data) <= 8192 && json.Unmarshal(data, &failure) == nil && failure.Error == "invalid_grant" {
+				return ErrAuth
+			}
+		}
 	case 413:
 		return ErrTooLarge
 	case 402:
