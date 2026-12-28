@@ -21,9 +21,11 @@ func (p *Personal) VerifyLabel(c *Client, asset, checksum string, want domain.La
 	if _, err := p.Check(c); err != nil {
 		return false, err
 	}
-	ok, e := p.member(c, asset)
-	if e != nil || !ok {
-		return false, errors.New("asset no longer in Fizz Test")
+	if !p.library {
+		ok, e := p.member(c, asset)
+		if e != nil || !ok {
+			return false, errors.New("asset no longer in Fizz Test")
+		}
 	}
 	var a struct {
 		ID, OwnerID, Checksum string

@@ -224,7 +224,7 @@ func (s *Server) execute(tx *sql.Tx, actor string, c Command) (Response, error) 
 	if c.User == "" || c.User == "me" {
 		c.User = actor
 	}
-	if c.Op == "x" {
+	if c.Op == "x" && !historyOp(c.Value) {
 		if s.x == nil {
 			return out, errors.New("live X requires the local Mac server")
 		}

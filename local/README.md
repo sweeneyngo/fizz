@@ -59,6 +59,28 @@ Sync fetches a recent window of up to ten posts per source. Use `--source likes`
 
 Reads can consume existing X credits. Fizz limits each user to ten total feed pages and metadata lookups per UTC day. Fizz also stops at 100 estimated US cents per owner per UTC month. It reserves one cent per authorization attempt and six cents per requested page, including a possible identity check. This conservative local meter is separate from the X invoice. It does not change or guarantee provider billing limits. There is no automatic credit purchase. Rate limits pause new requests until the provider retry time. Use `local/fizz admin pause` to pause fetching or `local/fizz admin x disconnect` to clear the local X grant and links. Remove Fizz in X's connected-app settings to revoke the provider grant.
 
+## History and individual library imports
+
+From the Fizz checkout, use these commands to read the local encrypted index without spending X credits.
+
+```sh
+local/fizz admin x history
+local/fizz admin x history --source bookmarks --page 2
+local/fizz admin x queue
+local/fizz admin x review
+local/fizz admin x history --status failed
+local/fizz admin x detail ID
+```
+
+Each page shows up to 50 entries. IDs stay stable across restarts. Detail includes a private source link, attachment key, attempts, model score and event times. Keep JSON output private. The summary counts unique posts separately from attachment outcomes. The same post in both feeds has one entry with both sources. An inspected post with several files has one row per attachment. A post without eligible media keeps its reason.
+
+- Use `x backfill --source likes --confirm` or `x backfill --source bookmarks --confirm` for one older page of IDs. Repeat until no next page is returned. `--source folders` lists folder IDs and advances one folder page at a time without storing folder names. Use `--restart` once to start that feed again. A failed page keeps the last checkpoint. A fresh sync never discards history. Results represent what the API returned, and do not guarantee full account coverage.
+- Backfill defaults to at most 100 links per page. Use `--page-size 10` for smaller pages. The default local monthly reserve cap is 100 cents and the daily limit is 10 reads. For a confirmed history request only, `--budget-cents N --day-limit N` sets cumulative ceilings up to 1000 cents and 50 reads. Both include previous reservations. These flags do not change X billing. A reservation assumes standard rates and may exceed actual charges.
+- `x inspect ID --confirm` looks up metadata for one indexed post. Without an ID it checks the current live window of up to 20 posts. This creates pending attachment rows without downloading media. Use `x detail ID` to review what you are authorizing.
+- Only for eligible attachments with permission to copy, store and classify, and no protected music, use `x assess ID --confirm` to score locally, or `x import ID --confirm` to classify and upload a confident result directly to the connected Immich library. New originals can appear in the timeline, including NSFW media, audio and metadata. Existing duplicates are never relabeled. The pilot album commands below remain separate.
+- Review the source before choosing `x resolve ID SFW --confirm` or `x resolve ID NSFW --confirm`. This manually labels and uploads the selected attachment. `x retry ID --confirm` repeats the failed operation, including any upload previously requested. A failed assessment only retries assessment. `x skip ID --confirm` and `x reopen ID --confirm` change the local queue only. Nothing unlikes, unbookmarks or deletes media.
+- Encrypted history and tracked copies remain after disconnect. Reconnect the original accounts for access. Back up the local database and its separate encryption key securely. The archive records discovery and decisions, never original media bytes. A crash during the initial upload may still require manual verification in Immich.
+
 ## Private X media
 
 Only the local admin can run this pilot. Check your approved X use, permission to retain and classify each attachment, and any music rights first. Use a private Fizz Test connection with tagging enabled. Never pipe a whole feed into the importer. A public URL does not grant permission.
@@ -70,7 +92,7 @@ Only the local admin can run this pilot. Check your approved X use, permission t
 
 Use `local/fizz admin personal x-verify --confirm` to check the destination and labels without any X reads. Use `local/fizz admin personal x-long --confirm --json` to reconcile copies and find remaining clips at least six minutes long in the saved window. This mode uses separate post and user lookups to check only relevant authors. Other posts can appear as unknown. It reserves the standard post and user rates plus one cent per request for potential refresh.
 
-The encrypted tracking record stores source post, author and media IDs, destination identity, checksums and classifier result separately from credentials. It survives disconnect. Reconnect the same accounts to check retained copies. The pilot tracks at most 20 distinct source posts. There is no automatic deletion or scheduled monitoring. Keep a manual review schedule and do not use this for unattended archives.
+The encrypted tracking record stores source post, author and media IDs, destination identity, checksums and classifier result separately from credentials. It survives disconnect. Reconnect the same accounts to check retained copies. The album pilot is limited to 20 source posts. Direct imports use the library. Reconciliation checks up to 20 least recently checked source posts at a time. There is no automatic deletion or scheduled monitoring. Keep a manual review schedule and do not use this for unattended archives.
 
 ## Manual imports
 
