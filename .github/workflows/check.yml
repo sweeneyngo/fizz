@@ -28,6 +28,8 @@ jobs:
           ./setup member list --source manual | grep 'No matches'
           export COMPOSE_PROJECT_NAME=fizzreview
           docker compose restart
-          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8787/healthz
+          ./setup start
+          curl --fail http://127.0.0.1:8787/healthz
+          ./setup admin list --source manual | grep 'image/png'
       - if: always()
         run: docker compose -p fizzreview down
