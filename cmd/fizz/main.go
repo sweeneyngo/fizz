@@ -93,7 +93,10 @@ func parse(args []string) (c Command, j bool, e error) {
 	f := flag.NewFlagSet("fizz", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	for k, p := range map[string]*string{"source": &c.Source, "album": &c.Album, "status": &c.Status, "since": &c.Since, "file": &c.File, "user": &c.User} {
-		f.StringVar(p, k, "", "")
+		if c.Op == "personal" && k == "source" {
+			continue
+		}
+		f.StringVar(p, k, *p, "")
 	}
 	for k, p := range map[string]*bool{"json": &j, "all": &c.All, "confirm": &c.Confirm, "enabled": &c.Enabled, "disabled": &c.Disabled, "dry-run": &c.DryRun} {
 		f.BoolVar(p, k, false, "")

@@ -100,7 +100,42 @@ func TestPersonal(t *testing.T) {
 	status = "duplicate"
 	asset = ""
 	before := writes
-	if e := p.Send(c, data, &asset); e != nil || writes != before+1 {
+	if e := p.Send(c, data, &asset); e != nil || writes != before+1 || asset != "new" {
 		t.Fatal("already placed", e)
+	}
+}
+
+func TestDuplicateLosesMembership(t *testing.T) {
+	data := providers.Fixture("landscape")
+	sum := sha1.Sum(data)
+	member := true
+	c := &Client{Transport: fake(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/api/server/version":
+			return 200, `{"major":4}`
+		case "/api/users/me":
+			return 200, `{"id":"me"}`
+		case "/api/albums/pinned":
+			return 200, `{"id":"pinned","albumName":"Fizz Test","shared":false,"hasSharedLink":false,"albumUsers":[{"role":"owner","user":{"id":"me"}}]}`
+		case "/api/assets":
+			return 200, `{"id":"existing","status":"duplicate"}`
+		case "/api/albums":
+			if member {
+				member = false
+				return 200, `[{"id":"pinned"}]`
+			}
+			return 200, "[]"
+		case "/api/assets/existing":
+			return 200, `{"id":"existing","ownerId":"me","type":"IMAGE","isTrashed":false,"isOffline":false,"checksum":"` + base64.StdEncoding.EncodeToString(sum[:]) + `"}`
+		}
+		t.Error("unexpected placement")
+		return 500, ""
+	})}
+	p := Personal{Origin: "https://example.invalid", Key: "test", Owner: "me", Album: "pinned"}
+	var asset string
+	for range 2 {
+		if p.Send(c, data, &asset) == nil || asset != "" {
+			t.Fatal("duplicate became retryable")
+		}
 	}
 }

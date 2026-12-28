@@ -131,16 +131,20 @@ func (p *Personal) Send(c *Client, data []byte, asset *string) error {
 	if e != nil {
 		return e
 	}
-	fresh := false
+	assetID := *asset
+	fresh, duplicate := false, false
 	if *asset == "" {
 		var r struct{ ID, Status string }
 		if p.call(c, "POST", "/assets", ct, body, &r) != nil || !id.MatchString(r.ID) {
 			return errors.New("upload unconfirmed, check Immich timeline")
 		}
+		assetID = r.ID
 		switch r.Status {
 		case "created":
 			fresh = true
+			*asset = r.ID
 		case "duplicate":
+			duplicate = true
 			ok, e := p.member(c, r.ID)
 			if e != nil || !ok {
 				return errors.New("existing asset outside Fizz Test left untouched")
@@ -148,9 +152,8 @@ func (p *Personal) Send(c *Client, data []byte, asset *string) error {
 		default:
 			return ErrProvider
 		}
-		*asset = r.ID
 	}
-	if !id.MatchString(*asset) {
+	if !id.MatchString(assetID) {
 		return ErrProvider
 	}
 	var a struct {
@@ -158,29 +161,36 @@ func (p *Personal) Send(c *Client, data []byte, asset *string) error {
 		IsTrashed, IsOffline        *bool
 	}
 	sum := sha1.Sum(data)
-	if p.get(c, "/assets/"+*asset, &a) != nil || a.ID != *asset || a.OwnerID != p.Owner || a.Type != kind || a.IsTrashed == nil || *a.IsTrashed || a.IsOffline == nil || *a.IsOffline || a.Checksum != base64.StdEncoding.EncodeToString(sum[:]) {
+	if p.get(c, "/assets/"+assetID, &a) != nil || a.ID != assetID || a.OwnerID != p.Owner || a.Type != kind || a.IsTrashed == nil || *a.IsTrashed || a.IsOffline == nil || *a.IsOffline || a.Checksum != base64.StdEncoding.EncodeToString(sum[:]) {
 		return errors.New("cannot verify uploaded asset, check asset.read")
 	}
 	if _, e = p.Check(c); e != nil {
 		return e
 	}
 	if !fresh {
-		ok, e := p.member(c, *asset)
-		if e != nil || ok {
+		ok, e := p.member(c, assetID)
+		if duplicate && !ok {
+			return errors.New("duplicate no longer in Fizz Test, left untouched")
+		}
+		if e != nil {
 			return e
 		}
+		if ok {
+			*asset = assetID
+			return nil
+		}
 	}
-	add, _ := json.Marshal(map[string][]string{"ids": {*asset}})
+	add, _ := json.Marshal(map[string][]string{"ids": {assetID}})
 	var result []struct {
 		ID      string
 		Success bool
 	}
-	if p.call(c, "PUT", "/albums/"+p.Album+"/assets", "application/json", add, &result) != nil || len(result) != 1 || !result[0].Success || result[0].ID != *asset {
+	if p.call(c, "PUT", "/albums/"+p.Album+"/assets", "application/json", add, &result) != nil || len(result) != 1 || !result[0].Success || result[0].ID != assetID {
 		return errors.New("upload verified, placement unconfirmed. Check albumAsset.create and retry")
 	}
 	for _, d := range []time.Duration{0, 100 * time.Millisecond, 400 * time.Millisecond} {
 		time.Sleep(d)
-		if ok, e := p.member(c, *asset); e == nil && ok {
+		if ok, e := p.member(c, assetID); e == nil && ok {
 			_, e = p.Check(c)
 			return e
 		}
