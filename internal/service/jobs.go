@@ -5,6 +5,7 @@ import (
 	"fmt"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"github.com/sweeneyngo/fizz/internal/providers"
+	"maps"
 	"time"
 )
 
@@ -64,7 +65,7 @@ func (u *Account) discover(src providers.Source, c providers.Classifier) error {
 					}
 					u.Queue[p.ID] = i
 				}
-				if i.State == Pending || i.State == Dismissed {
+				if i.State != Unavailable {
 					i.Sources[source] = true
 				}
 			}
@@ -76,6 +77,7 @@ func (u *Account) discover(src providers.Source, c providers.Classifier) error {
 		for _, i := range u.Queue {
 			if !seen[i.ID] {
 				delete(i.Sources, source)
+				delete(i.CleanupSources, source)
 			}
 		}
 	}
@@ -130,6 +132,9 @@ func valid(d providers.Destination, u *Account, f Attachment, placed bool) bool 
 	a, ok := d.Get(f.Asset)
 	return ok && a.ID == f.Asset && a.Owner == u.User && !a.Trashed && a.Hash == f.Checksum && (!placed || a.Tag == f.Effective() && a.Album == u.Album)
 }
+
+var tagConflict = errors.New("duplicate tag conflict, review label or dismiss")
+
 func transferFile(d providers.Destination, u *Account, f *Attachment, data []byte) error {
 	f.Verified = false
 	if !f.Effective().Confirmed() || len(data) == 0 || providers.Sum(data) != f.Checksum {
@@ -147,6 +152,9 @@ func transferFile(d providers.Destination, u *Account, f *Attachment, data []byt
 	}
 	a, _ := d.Get(f.Asset)
 	if a.Tag != f.Effective() {
+		if a.Tag != "" {
+			return tagConflict
+		}
 		if d.Tag(a.ID, f.Effective()) != nil {
 			return errors.New("tag failed")
 		}
@@ -164,7 +172,7 @@ func transferFile(d providers.Destination, u *Account, f *Attachment, data []byt
 	}
 	return nil
 }
-func (u *Account) run(i *Item, d providers.Destination) error {
+func (u *Account) eligible(i *Item) error {
 	if u.Paused || !u.X || !u.Immich || u.Album != providers.Album || i.Owner != u.User || len(i.Sources) == 0 || !current(&u.Feed, i) {
 		return errors.New("check connections, membership and album consent")
 	}
@@ -173,8 +181,17 @@ func (u *Account) run(i *Item, d providers.Destination) error {
 			return errors.New("source disabled")
 		}
 	}
+	return nil
+}
+func (u *Account) run(i *Item, d providers.Destination) error {
+	if e := u.eligible(i); e != nil {
+		return e
+	}
 	if i.State == Pending {
-		i.CleanupAllowed = u.Cleanup
+		i.CleanupSources = nil
+		if u.Cleanup {
+			i.CleanupSources = maps.Clone(i.Sources)
+		}
 	}
 	if i.State != Cleanup && !i.Move(Approved) {
 		return errors.New("item needs review or cannot be approved")
@@ -185,7 +202,12 @@ func (u *Account) run(i *Item, d providers.Destination) error {
 		p, _ := u.Feed.Lookup(i.ID)
 		for n := range i.Files {
 			if e := transferFile(d, u, &i.Files[n], providers.Fixture(p.Media[n])); e != nil {
-				i.Move(Failed)
+				if errors.Is(e, tagConflict) {
+					i.Move(Pending)
+					i.CleanupSources = nil
+				} else {
+					i.Move(Failed)
+				}
 				i.Error = e.Error()
 				return e
 			}
@@ -193,11 +215,11 @@ func (u *Account) run(i *Item, d providers.Destination) error {
 		if !i.Move(Verified) {
 			return errors.New("verification failed")
 		}
-		if u.Cleanup && i.CleanupAllowed {
+		if u.Cleanup && len(i.CleanupSources) > 0 {
 			i.Move(Cleanup)
 		}
 	}
-	if i.State == Cleanup && u.Cleanup && i.CleanupAllowed {
+	if i.State == Cleanup && u.Cleanup && len(i.CleanupSources) > 0 {
 		for _, f := range i.Files {
 			if !valid(d, u, f, true) {
 				i.Error = "asset changed"
@@ -205,7 +227,7 @@ func (u *Account) run(i *Item, d providers.Destination) error {
 			}
 		}
 		for _, s := range []string{"likes", "bookmarks"} {
-			if !i.Sources[s] {
+			if !i.Sources[s] || !i.CleanupSources[s] {
 				continue
 			}
 			if u.Feed.Remove(s, i.ID) != nil {
@@ -213,6 +235,7 @@ func (u *Account) run(i *Item, d providers.Destination) error {
 				return errors.New(i.Error)
 			}
 			delete(i.Sources, s)
+			delete(i.CleanupSources, s)
 			u.Removals++
 		}
 	}

@@ -12,7 +12,7 @@ func (u *Account) setCleanup(on bool) {
 	u.Cleanup = on
 	if !on {
 		for _, i := range u.Queue {
-			i.CleanupAllowed = false
+			i.CleanupSources = nil
 			if i.State == Cleanup {
 				i.Move(Complete)
 				i.Error = ""
@@ -124,6 +124,9 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 		if c.Album != "" && c.Album != u.Album {
 			return errors.New("album not authorized")
 		}
+		if err := u.eligible(i); err != nil {
+			return err
+		}
 		if !i.Ready() {
 			return errors.New("review labels or retain as link")
 		}
@@ -221,7 +224,7 @@ func selected(u *Account, c Command, out *Response, actor string) error {
 			continue
 		}
 		if bulk {
-			if i.State != Pending || !i.Ready() || len(i.Sources) == 0 {
+			if i.State != Pending || !i.Ready() || u.eligible(i) != nil {
 				continue
 			}
 			if !c.DryRun {

@@ -51,7 +51,7 @@ type Item struct {
 	Files                         []Attachment
 	State                         State
 	Error                         string
-	CleanupAllowed                bool
+	CleanupSources                map[string]bool
 	Attempts                      int
 }
 
@@ -81,7 +81,7 @@ func (i *Item) Move(to State) bool {
 			return false
 		}
 	case Approved:
-		if to != Failed && to != Verified {
+		if to != Pending && to != Failed && to != Verified {
 			return false
 		}
 		if to == Verified {

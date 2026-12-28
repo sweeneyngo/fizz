@@ -111,3 +111,60 @@ func TestNoRetroactiveCleanup(t *testing.T) {
 		t.Fatal("later consent applied to old approval")
 	}
 }
+
+func TestConflictingDuplicate(t *testing.T) {
+	u := account(t)
+	if e := u.run(u.Queue["101"], &u.Library); e != nil {
+		t.Fatal(e)
+	}
+	i := u.Queue["102"]
+	i.Files[0].Override = Sensitive
+	if u.run(i, &u.Library) == nil || i.State != Pending || u.Removals != 1 {
+		t.Fatal("conflict did not return to review")
+	}
+	a, _ := u.Library.Get(i.Files[0].Asset)
+	if a.Tag != Safe {
+		t.Fatal("original changed")
+	}
+	i.Files[0].Override = Safe
+	if e := u.run(i, &u.Library); e != nil || u.Library.Uploads != 2 {
+		t.Fatal("cannot resolve duplicate")
+	}
+}
+func TestLaterMembership(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		u := account(t)
+		u.Feed.FailCleanup = fail
+		i := u.Queue["101"]
+		if (u.run(i, &u.Library) != nil) != fail {
+			t.Fatal("unexpected cleanup result")
+		}
+		u.Sources["bookmarks"] = true
+		if e := u.discover(&u.Feed, providers.Mock{}); e != nil {
+			t.Fatal(e)
+		}
+		if fail {
+			if e := u.run(i, &u.Library); e != nil {
+				t.Fatal(e)
+			}
+		}
+		if !i.Sources["bookmarks"] || u.Removals != 1 {
+			t.Fatal("lost later bookmark")
+		}
+	}
+}
+func TestBulkEligibility(t *testing.T) {
+	u := account(t)
+	u.Sources["bookmarks"] = true
+	if e := u.discover(&u.Feed, providers.Mock{}); e != nil {
+		t.Fatal(e)
+	}
+	u.Sources["likes"] = false
+	for _, dry := range []bool{true, false} {
+		var out Response
+		e := selected(u, Command{Op: "approve", Source: "bookmarks", All: true, Confirm: true, DryRun: dry, Album: providers.Album}, &out, "admin")
+		if e != nil || len(out.Items) != 1 || out.Items[0].ID != "103" {
+			t.Fatalf("dry=%v got %d %v", dry, len(out.Items), e)
+		}
+	}
+}
