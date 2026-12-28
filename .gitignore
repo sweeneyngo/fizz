@@ -7,3 +7,7 @@
 /fizz-server
 /data/
 session
+
+*.fizz
+/fizz-backup
+/fizz-host

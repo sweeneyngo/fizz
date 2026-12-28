@@ -88,3 +88,22 @@ docker compose -p fizzreview exec -T fizz sh -ec '
 `docker compose up --build -d` publishes only on loopback. Provision each user with `docker compose exec fizz fizz-server --invite admin --out /data/admin.key` and copy the invite to a private file with `docker compose cp fizz:/data/admin.key ./admin.key` outside version control. Keep permissions restricted. Repeat for member. Check `docker compose ps` and `curl -f http://127.0.0.1:8787/healthz`. Use a private network and a TLS reverse proxy for another machine. Never expose the raw container port or log authorization headers. Set FIZZ_URL to the HTTPS origin without a trailing slash.
 
 Stop the server before copying the database. For Compose use `docker compose stop`, back up the data volume with permissions intact, and restart with `docker compose start`. Restore into a fresh private directory or volume with the same owner and mode 0600 for fizz.db. Verify status and reissue both invites before reopening access. Old backups include session hashes. Keep backups private. There are no provider credentials or provider encryption keys in this build.
+
+## Private owner recovery
+
+Build with `go build -o bin/fizz-backup ./cmd/fizz-backup`. Run as the database owner. Set DB, SERVER_KEY, RECOVERY_KEY, ARCHIVE, NEW_KEY and NEW_DB to absolute paths in trusted private directories. Use a new archive filename per backup. The recovery key is a different file from either live server key.
+
+```sh
+umask 077
+# Generate the recovery key once. Preserve a separate offline copy.
+bin/fizz-backup --key "$RECOVERY_KEY" key
+bin/fizz-backup --db "$DB" --key "$SERVER_KEY" --recovery-key "$RECOVERY_KEY" --archive "$ARCHIVE" export
+
+# Restore into an empty location with a fresh runtime key.
+bin/fizz-backup --key "$NEW_KEY" key
+bin/fizz-backup --db "$NEW_DB" --key "$NEW_KEY" --recovery-key "$RECOVERY_KEY" --archive "$ARCHIVE" restore
+```
+
+This takes a consistent, read-only owner snapshot for a connected X account with initialized history, direct Immich library tracking and daily checks disabled. It encrypts the X grant, budget, history, copy ledger and personal connection. It excludes test accounts, media bodies, invites, sessions and scheduled jobs. Protect the key separately from archives. These archives do not back up Immich files. Keep the full original Mac state privately for rollback.
+
+Restore verifies the authenticated archive and reads the re-encrypted records back before publishing a new database. It refuses to replace any existing file. Rehearse recovery offline. Before switching hosts, stop writes on the old instance and export one last time. Never operate both copies against X. Refresh-token rotation can invalidate earlier backups. After use on a new host, recover from its latest snapshot and reconcile recent transfers before resuming.
