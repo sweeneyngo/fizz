@@ -11,3 +11,6 @@ session
 *.fizz
 /fizz-backup
 /fizz-host
+
+/_site/
+__pycache__/

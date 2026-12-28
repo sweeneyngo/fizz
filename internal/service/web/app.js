@@ -224,18 +224,31 @@ function notify(msg) {
   notice = setTimeout(() => ($("toast").textContent = ""), 5500);
 }
 
+const tabKey = location.pathname === "/ui/" ? "tab" : "fizz.review.tab";
 async function api(Op, params = {}) {
   const res = await fetch("api", {
+    redirect: "error",
+    mode: "same-origin",
+    cache: "no-store",
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Fizz-Tab": sessionStorage.tab || "",
+      "X-Fizz-Tab": sessionStorage[tabKey] || "",
     },
     body: JSON.stringify({ Op, ...params }),
   });
+  if (
+    !/^(application\/json|image\/(jpeg|png)|video\/mp4|text\/plain)(;|$)/i.test(
+      res.headers.get("Content-Type") || "",
+    ) ||
+    res.status === 405 ||
+    res.status >= 503
+  ) {
+    throw new Error("Fizz server unavailable. Reload to retry.");
+  }
   if (!res.ok) {
     if (res.status === 401 && snap) {
-      sessionStorage.removeItem("tab");
+      sessionStorage.removeItem(tabKey);
       location.reload();
     }
     throw new Error((await res.text()).trim());
@@ -253,7 +266,18 @@ async function run(fn) {
     await fn();
   } catch (e) {
     if (snap) notify(e.message);
-    else $("status").textContent = e.message;
+    else if (
+      e instanceof TypeError ||
+      e instanceof SyntaxError ||
+      e.message.startsWith("Fizz server unavailable")
+    ) {
+      $("pair").querySelector("h1").textContent = "Server offline";
+      $("pair").querySelector("p").textContent =
+        "The Fizz server isn’t connected. Reload to retry or sign in again.";
+      for (const el of $("pair").querySelectorAll("label,code,.actions"))
+        el.hidden = true;
+      $("status").textContent = "";
+    } else $("status").textContent = e.message;
   } finally {
     surface.inert = false;
     busy = false;
@@ -261,7 +285,7 @@ async function run(fn) {
 }
 async function pair() {
   const result = await api("pair");
-  sessionStorage.tab = result.key;
+  sessionStorage[tabKey] = result.key;
   const command = () => {
     $("code").textContent =
       (result.hosted
@@ -280,7 +304,7 @@ async function load() {
   clearTimeout(expiry);
   expiry = setTimeout(
     () => {
-      sessionStorage.removeItem("tab");
+      sessionStorage.removeItem(tabKey);
       location.reload();
     },
     Math.max(0, Date.parse(snap.Expires) - Date.now()),
@@ -714,7 +738,7 @@ document.addEventListener("keydown", (e) => {
       try {
         await api("lock");
       } finally {
-        sessionStorage.removeItem("tab");
+        sessionStorage.removeItem(tabKey);
         location.reload();
       }
     });
@@ -725,7 +749,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
 run(async () => {
-  if (!sessionStorage.tab) return pair();
+  if (!sessionStorage[tabKey]) return pair();
   try {
     await load();
   } catch (e) {
