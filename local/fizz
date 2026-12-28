@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+state="$HOME/Library/Application Support/FizzLocal"
+export FIZZ_URL=http://127.0.0.1:18787
+case "${1:-}" in
+ admin|member)
+ export FIZZ_HOME="$state/$1"
+ shift
+ exec "$state/fizz" "$@";;
+ password)
+ exec "$state/fizz-local" --dir "$state" --key "$state/server.key" --copy-password "$2";;
+ server)
+ shift
+ exec "$state/fizz-server" --db "$state/local.db" --listen 127.0.0.1:18787 --local-immich "$state" --key "$state/server.key" "$@";;
+ *) echo "Usage: local/fizz admin|member COMMAND, password admin|member, or server" >&2; exit 2;;
+esac

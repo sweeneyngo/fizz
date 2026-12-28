@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const usage = `Fizz | synthetic fixtures only
+const usage = `Fizz | generated source media
   login                         read one-time invite from stdin
   connect x|immich              disconnect x|immich
   config sync --source likes|bookmarks --enabled|--disabled
@@ -168,7 +168,7 @@ func run(args []string) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	defer w.Flush()
 	for _, s := range out.Status {
-		fmt.Fprintf(w, "%s\tx=%t immich=%t paused=%t album=%s cleanup=%t delegate=%t refresh=%t poll=%t likes=%t bookmarks=%t\tassets=%d uploads=%d classified=%d removed=%d\n", s.User, s.X, s.Immich, s.Paused, s.Album, s.Cleanup, s.Delegate, s.Refresh, s.Poll, s.Sources["likes"], s.Sources["bookmarks"], s.Assets, s.Uploads, s.Inferences, s.Removals)
+		fmt.Fprintf(w, "%s\tdestination=%s x=%t immich=%t paused=%t album=%s cleanup=%t delegate=%t refresh=%t poll=%t likes=%t bookmarks=%t\tassets=%d uploads=%d classified=%d removed=%d\n", s.User, s.Destination, s.X, s.Immich, s.Paused, s.Album, s.Cleanup, s.Delegate, s.Refresh, s.Poll, s.Sources["likes"], s.Sources["bookmarks"], s.Assets, s.Uploads, s.Inferences, s.Removals)
 	}
 	if len(out.Items) > 0 {
 		fmt.Fprintln(w, "OWNER\tPOST\tSTATE\tSOURCES\tFILES")
@@ -199,7 +199,7 @@ func run(args []string) error {
 		if c.Op == "list" || c.DryRun {
 			fmt.Println("No matches")
 		} else {
-			fmt.Println("OK (fixtures)")
+			fmt.Println("OK")
 		}
 	}
 	return nil

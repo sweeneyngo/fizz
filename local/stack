@@ -1,0 +1,73 @@
+#!/bin/sh
+# Personal Mac only. No machine-wide service or auto-start at login.
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+state="$HOME/Library/Application Support/FizzLocal"
+domain="gui/$(id -u)"
+service="$domain/local.fizz.test"
+compose() {
+ DOCKER_CONTEXT=colima-fizz docker-compose --env-file "$state/.env" -f local/immich.yaml "$@"
+}
+case "${1:-}" in
+ install)
+ mkdir -p "$state"
+ go build -o "$state/" ./cmd/...
+ if [ ! -e "$state/.env" ]; then
+   secret=$(openssl rand -hex 32)
+   printf 'DB_PASSWORD=%s\n' "$secret" > "$state/.env"
+ fi
+ python3 - "$state" <<'PY'
+import plistlib, sys
+root=sys.argv[1]
+with open(root + '/server.plist', 'wb') as f:
+    plistlib.dump(dict(Label='local.fizz.test', RunAtLoad=True,
+        ProgramArguments=[root+'/fizz-server','--db',root+'/local.db',
+                          '--listen','127.0.0.1:18787','--local-immich',root,
+                          '--key',root+'/server.key'],
+        StandardErrorPath=root+'/server.log',StandardOutPath=root+'/server.log'),f)
+PY
+ ;;
+ start) ;;
+ stop)
+ if launchctl print "$service" >/dev/null 2>&1; then launchctl bootout "$service"; fi
+ colima stop fizz
+ exit;;
+ status)
+ compose ps
+ curl -fsS http://127.0.0.1:18787/healthz
+ exec "$state/fizz-local" --dir "$state" --key "$state/server.key" --inspect;;
+ *) echo "Usage: local/stack install|start|status|stop" >&2; exit 2;;
+esac
+test -x "$state/fizz-server" || { echo "Run local/stack install first"; exit 1; }
+if ! colima status fizz >/dev/null 2>&1; then
+ colima start fizz --cpu 2 --memory 5 --disk 30 --mount none --activate=false
+fi
+compose up -d --wait --wait-timeout 180
+if [ "$1" = install ]; then
+ "$state/fizz-local" --dir "$state" --key "$state/server.key"
+ if launchctl print "$service" >/dev/null 2>&1; then launchctl bootout "$service"; fi
+fi
+for user in admin member; do
+ if [ ! -e "$state/$user/session" ] && [ ! -e "$state/$user.invite" ]; then
+  local/fizz server --invite "$user" --out "$state/$user.invite"
+ fi
+done
+if ! launchctl print "$service" >/dev/null 2>&1; then
+ launchctl bootstrap "$domain" "$state/server.plist"
+fi
+curl -fs --retry-connrefused --retry 5 http://127.0.0.1:18787/healthz || { echo "Fizz failed to start. Check server.log." >&2; exit 1; }
+for user in admin member; do
+ if [ ! -e "$state/$user/session" ]; then
+  local/fizz "$user" login < "$state/$user.invite"
+ fi
+ if [ ! -e "$state/$user/initialized" ]; then
+  local/fizz "$user" connect immich
+  local/fizz "$user" connect x
+  local/fizz "$user" config sync --source likes --enabled
+  local/fizz "$user" config sync --source bookmarks --enabled
+  local/fizz "$user" config album --album Artwork --enabled --confirm
+  local/fizz "$user" sync
+  touch "$state/$user/initialized"
+ fi
+done

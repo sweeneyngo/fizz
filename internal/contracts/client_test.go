@@ -144,7 +144,7 @@ func TestImmich(t *testing.T) {
 			if tagged {
 				tags = `[{"id":"safe","value":"SFW"}]`
 			}
-			return 200, `{"id":"a","ownerId":"` + owner + `","isOffline":false,"isTrashed":false,"checksum":"` + checksum + `","tags":` + tags + `}`
+			return 200, `{"id":"a","type":"IMAGE","ownerId":"` + owner + `","isOffline":false,"isTrashed":false,"checksum":"` + checksum + `","tags":` + tags + `}`
 		case "/api/albums":
 			if r.URL.Query().Get("assetId") != "a" {
 				t.Fatal("missing asset filter")
@@ -193,5 +193,43 @@ func TestImmich(t *testing.T) {
 	version = "3"
 	if m.Check() == nil {
 		t.Fatal("unsupported version")
+	}
+}
+
+func TestMP4Type(t *testing.T) {
+	b := append([]byte{0, 0, 0, 24}, []byte("ftypisom0000")...)
+	m := Immich{Owner: "A", AlbumID: "shared", Key: "test"}
+	h := sha1.Sum(b)
+	sum := base64.StdEncoding.EncodeToString(h[:])
+	m.Transport = fake(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/api/server/version":
+			return 200, `{"major":4}`
+		case "/api/users/me":
+			return 200, `{"id":"A"}`
+		case "/api/albums/shared":
+			return 200, `{"id":"shared","shared":true,"albumName":"Artwork","albumUsers":[{"role":"editor","user":{"id":"A"}}]}`
+		case "/api/assets":
+			f, header, e := r.FormFile("assetData")
+			if e != nil {
+				t.Fatal(e)
+			}
+			f.Close()
+			if header.Filename != "fixture.mp4" {
+				t.Errorf("video uploaded as %s", header.Filename)
+			}
+			return 201, `{"id":"a","status":"created"}`
+		case "/api/assets/a":
+			return 200, `{"id":"a","ownerId":"A","type":"IMAGE","isOffline":false,"isTrashed":false,"checksum":"` + sum + `"}`
+		case "/api/albums":
+			return 200, "[]"
+		}
+		return 404, ""
+	})
+	if _, e := m.Upload("A", b); e != nil {
+		t.Fatal(e)
+	}
+	if _, ok := m.Get("a"); ok {
+		t.Fatal("video accepted as image")
 	}
 }

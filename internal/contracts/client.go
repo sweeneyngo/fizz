@@ -1,5 +1,4 @@
-// Package contracts exercises provider protocols against injected transports.
-// Hosts are deliberately non-routable. No credentials come from the CLI.
+// Package contracts implements provider protocols. Only local Immich can use a real endpoint.
 package contracts
 
 import (

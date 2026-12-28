@@ -86,6 +86,9 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 				u.Poll = false
 			}
 		case "immich":
+			if on && u.remote != nil && u.remote.Check() != nil {
+				return errors.New("check local Immich identity and album access")
+			}
 			u.Immich = on
 			if !on {
 				u.Album = ""
@@ -98,8 +101,22 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 	case "config":
 		return setting(u, c)
 	case "status":
-		u.Assets = len(u.Library.Assets)
-		u.Uploads = u.Library.Uploads
+		u.Destination = "fixture"
+		if u.remote == nil {
+			u.Assets = len(u.Library.Assets)
+			u.Uploads = u.Library.Uploads
+		} else {
+			u.Destination = "local-immich"
+			ids := map[string]bool{}
+			for _, i := range u.Queue {
+				for _, f := range i.Files {
+					if f.Verified {
+						ids[f.Asset] = true
+					}
+				}
+			}
+			u.Assets = len(ids)
+		}
 		out.Status = append(out.Status, u.Status)
 	case "sync", "reconcile", "list":
 		if c.Op != "list" || u.Refresh && u.X && !u.Paused && !c.DryRun && time.Since(u.LastSync) > 15*time.Minute {
@@ -135,7 +152,7 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 			return nil
 		}
 		i.Actor = actor
-		if e := u.run(i, &u.Library); e != nil {
+		if e := u.run(i, u.destination()); e != nil {
 			return e
 		}
 		out.Items = append(out.Items, i)
@@ -167,7 +184,7 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 			if i.State != Failed && i.State != Cleanup {
 				return errors.New("nothing to retry")
 			}
-			if e := u.run(i, &u.Library); e != nil {
+			if e := u.run(i, u.destination()); e != nil {
 				return e
 			}
 		}
@@ -229,7 +246,7 @@ func selected(u *Account, c Command, out *Response, actor string) error {
 			}
 			if !c.DryRun {
 				i.Actor = actor
-				if e := u.run(i, &u.Library); e != nil {
+				if e := u.run(i, u.destination()); e != nil {
 					return e
 				}
 			}

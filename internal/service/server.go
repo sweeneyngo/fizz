@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	. "github.com/sweeneyngo/fizz/internal/domain"
+	"github.com/sweeneyngo/fizz/internal/localimmich"
 	"github.com/sweeneyngo/fizz/internal/providers"
 	"io"
 	_ "modernc.org/sqlite"
@@ -21,6 +22,7 @@ type Server struct {
 	mu     sync.Mutex
 	db     *sql.DB
 	faults bool
+	local  *localimmich.Config
 }
 
 func Open(path string, faults bool) (*Server, error) {
@@ -37,6 +39,47 @@ func Open(path string, faults bool) (*Server, error) {
 		return nil, e
 	}
 	return &Server{db: db, faults: faults}, nil
+}
+
+// Bind once, preventing a fixture session or a replaced local identity from
+// silently inheriting approvals for another destination.
+func (s *Server) Bind(c *localimmich.Config) error {
+	binding := "fixture"
+	if c != nil {
+		if s.faults || c.Validate() != nil {
+			return errors.New("invalid local mode")
+		}
+		binding = c.Album + "/" + c.Users["admin"].ID + "/" + c.Users["member"].ID
+	}
+	tx, e := s.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if _, e = tx.Exec("CREATE TABLE IF NOT EXISTS destination (id INTEGER PRIMARY KEY CHECK(id=1),binding TEXT NOT NULL)"); e != nil {
+		return e
+	}
+	var stored string
+	e = tx.QueryRow("SELECT binding FROM destination WHERE id=1").Scan(&stored)
+	if e == sql.ErrNoRows {
+		var count int
+		if e = tx.QueryRow("SELECT count(*) FROM users").Scan(&count); e != nil {
+			return e
+		}
+		if c != nil && count > 0 {
+			return errors.New("use a new database for local Immich")
+		}
+		if _, e = tx.Exec("INSERT INTO destination VALUES(1,?)", binding); e != nil {
+			return e
+		}
+	} else if e != nil || binding != stored {
+		return errors.New("destination mismatch")
+	}
+	if e = tx.Commit(); e != nil {
+		return e
+	}
+	s.local = c
+	return nil
 }
 func (s *Server) Close() error { return s.db.Close() }
 func token() string            { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -156,6 +199,12 @@ func (s *Server) execute(tx *sql.Tx, actor string, c Command) (Response, error) 
 				continue
 			}
 			return out, errors.New("access denied")
+		}
+		if s.local != nil {
+			if u.Hashes == nil {
+				u.Hashes = map[string]string{}
+			}
+			u.remote = s.local.Destination(name, &u.Uploads, u.Hashes)
 		}
 		err := s.command(&u, actor, c, &out)
 		if !c.DryRun {

@@ -118,6 +118,7 @@ type Response struct {
 	Status []Status
 }
 type Status struct {
+	Destination                                                string
 	User                                                       string
 	Admin, Delegate, Cleanup, Paused, X, Immich, Refresh, Poll bool
 	Album                                                      string

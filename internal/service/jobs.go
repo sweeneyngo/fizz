@@ -4,12 +4,22 @@ import (
 	"errors"
 	"fmt"
 	. "github.com/sweeneyngo/fizz/internal/domain"
+	"github.com/sweeneyngo/fizz/internal/localimmich"
 	"github.com/sweeneyngo/fizz/internal/providers"
 	"maps"
 	"time"
 )
 
+func (u *Account) destination() providers.Destination {
+	if u.remote != nil {
+		return u.remote
+	}
+	return &u.Library
+}
+
 type Account struct {
+	remote *localimmich.Destination
+	Hashes map[string]string
 	Status
 	Feed     providers.Feed
 	Library  providers.Library
@@ -186,6 +196,9 @@ func (u *Account) eligible(i *Item) error {
 func (u *Account) run(i *Item, d providers.Destination) error {
 	if e := u.eligible(i); e != nil {
 		return e
+	}
+	if u.remote != nil && u.remote.Check() != nil {
+		return errors.New("Immich account or editor access unavailable")
 	}
 	if i.State == Pending {
 		i.CleanupSources = nil
