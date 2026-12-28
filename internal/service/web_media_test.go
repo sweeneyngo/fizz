@@ -118,3 +118,63 @@ func TestNoPostersBeforeCompleteRefresh(t *testing.T) {
 		t.Fatal("historical sources enabled automatic X reads", calls)
 	}
 }
+
+func TestSourceFailureAfterPreviewApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		status             int
+		body               string
+		expire, disconnect bool
+	}{
+		{"expired grant", 400, `{"error":"invalid_grant"}`, true, true},
+		{"temporary token failure", 503, "", true, false},
+		{"unrelated token error", 400, `{"error":"invalid_request"}`, true, false},
+		{"revoked", 401, "", false, true},
+		{"forbidden", 403, "", false, true},
+		{"missing", 404, "", false, false},
+		{"unavailable", 200, `{"errors":[{"resource_id":"1","title":"Not Found Error"}]}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := previewFixture(t, nil)
+			b := pairWithPosters(t, s, true)
+			if tc.expire {
+				tx, _ := s.db.Begin()
+				var rec xRecord
+				if s.x.read(tx, "admin", &rec) != nil {
+					t.Fatal("read")
+				}
+				rec.Token.Expires = time.Now().Add(-time.Hour)
+				rec.Token.Refresh = "fixture"
+				if s.x.write(tx, "admin", rec) != nil || tx.Commit() != nil {
+					t.Fatal("seed")
+				}
+			}
+			var before, after uiSnapshot
+			b.send(uiRequest{Op: "read"}, 200, &before)
+			id := before.History.Rows[1].ID
+			var approval struct{ Ticket string }
+			b.send(uiRequest{Op: "prepare", Action: "preview", ID: id, Revision: before.Revisions[id]}, 200, &approval)
+			calls := 0
+			s.x.transport = xTransport(func(req *http.Request) (int, string) {
+				calls++
+				if req.URL.Host != "api.x.com" || tc.expire != (req.URL.Path == "/2/oauth2/token") {
+					t.Fatal("unexpected media or endpoint request")
+				}
+				return tc.status, tc.body
+			})
+			confirm := uiRequest{Op: "confirm", Ticket: approval.Ticket}
+			b.send(confirm, 409, nil)
+			b.send(confirm, 403, nil)
+			b.send(uiRequest{Op: "read"}, 200, &after)
+			if calls != 1 || len(after.History.Rows) != len(before.History.Rows) || !after.Queued[id] || after.Revisions[id] != before.Revisions[id] {
+				t.Fatal("lost history, changed decision or repeated a request")
+			}
+			tx, _ := s.db.Begin()
+			defer tx.Rollback()
+			var rec xRecord
+			if s.x.read(tx, "admin", &rec) != nil || rec.Owner != "11" || (rec.Token.Access == "") != tc.disconnect || (tc.disconnect && rec.Token.Refresh != "") {
+				t.Fatal("wrong connection state")
+			}
+		})
+	}
+}

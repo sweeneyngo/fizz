@@ -66,6 +66,10 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, ow
 			http.Error(w, "Could not save X usage.", 500)
 			return
 		}
+		if errors.Is(err, contracts.ErrAuth) {
+			http.Error(w, "Reconnect X before retrying. Your history is still saved.", 409)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), 409)
 			return
