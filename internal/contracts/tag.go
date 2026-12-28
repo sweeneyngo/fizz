@@ -30,7 +30,7 @@ func (p *Personal) inspectLabel(c *Client, asset, checksum string, want domain.L
 		IsOffline, IsTrashed  *bool
 		Tags                  []labelTag
 	}
-	if p.get(c, "/assets/"+asset, &a) != nil || a.ID != asset || a.OwnerID != p.Owner || a.Checksum != checksum || a.IsOffline == nil || *a.IsOffline || a.IsTrashed == nil || *a.IsTrashed {
+	if p.get(c, "/assets/"+asset, &a) != nil || a.Tags == nil || a.ID != asset || a.OwnerID != p.Owner || a.Checksum != checksum || a.IsOffline == nil || *a.IsOffline || a.IsTrashed == nil || *a.IsTrashed {
 		return false, errors.New("asset changed, no tag written")
 	}
 	found := false

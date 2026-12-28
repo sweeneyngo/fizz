@@ -9,6 +9,7 @@ import (
 func TestPersonalTag(t *testing.T) {
 	p := Personal{Origin: "https://example.invalid", Owner: "owner", Key: "test", Album: "album"}
 	label := ""
+	var malformed string
 	member := false
 	writes := 0
 	c := Client{Transport: fake(func(r *http.Request) (int, string) {
@@ -28,6 +29,9 @@ func TestPersonalTag(t *testing.T) {
 			}
 			return 200, "[]"
 		case "GET /api/assets/item":
+			if malformed != "" {
+				return 200, `{"id":"item","ownerId":"owner","checksum":"sum","isOffline":false,"isTrashed":false` + malformed
+			}
 			return 200, `{"id":"item","ownerId":"owner","checksum":"sum","isOffline":false,"isTrashed":false,"tags":[{"id":"test","value":"` + label + `"}]}`
 		case "GET /api/tags":
 			return 200, "[]"
@@ -44,6 +48,12 @@ func TestPersonalTag(t *testing.T) {
 		t.Fatal("nonmember")
 	}
 	member = true
+	for _, malformed = range []string{"}", `,"tags":null}`} {
+		if p.Tag(&c, "item", "sum", domain.Safe) == nil || writes != 0 {
+			t.Fatal("wrote with missing labels")
+		}
+	}
+	malformed = ""
 	if p.Tag(&c, "item", "wrong", domain.Safe) == nil || p.Tag(&c, "item", "sum", domain.Review) == nil {
 		t.Fatal("unchecked decision")
 	}
