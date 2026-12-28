@@ -1,0 +1,114 @@
+package service
+
+import (
+	"bytes"
+	"net/http"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/sweeneyngo/fizz/internal/contracts"
+)
+
+func previewFixture(t *testing.T, clip []byte) (*Server, *int) {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "preview.db"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if s.Invite("admin", new(bytes.Buffer)) != nil || s.EnableX(make([]byte, 32)) != nil {
+		t.Fatal("setup")
+	}
+	downloads := 0
+	poster := picture(100)
+	s.x.transport = xTransport(func(r *http.Request) (int, string) {
+		switch r.URL.Host {
+		case "api.x.com":
+			if r.URL.Query().Get("ids") != "1" {
+				t.Error("requested past post")
+				return 400, ""
+			}
+			return 200, `{"data":[{"id":"1","author_id":"4","edit_history_tweet_ids":["1"],"attachments":{"media_keys":["7_2"]}}],"includes":{"users":[{"id":"4","protected":false}],"media":[{"media_key":"7_2","type":"video","preview_image_url":"https://pbs.twimg.com/ext_tw_video_thumb/2/pu/img/example.jpg","variants":[{"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/2/test.mp4"}]}]}}`
+		case "pbs.twimg.com":
+			if r.Header.Get("Authorization") != "" || r.URL.Query().Get("name") != "small" {
+				t.Error("unsafe thumbnail")
+			}
+			return 200, string(poster)
+		case "video.twimg.com":
+			downloads++
+			return 200, string(clip)
+		}
+		t.Error("unexpected external request")
+		return 500, ""
+	})
+	tx, _ := s.db.Begin()
+	r := xRecord{Owner: "11", Token: contracts.Tokens{Access: "mock", Expires: time.Now().Add(time.Hour)}, IDs: map[string][]string{"likes": {"1", "2"}}}
+	h, err := s.x.index(tx, "admin", &r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Current = map[string]string{"1": "likes"}
+	for _, post := range []string{"1", "2"} {
+		setState(h.row(post, ""), "expanded", "")
+		row := h.row(post, "7_2")
+		row.Kind = "video"
+		setState(row, "review", "Check label")
+	}
+	if s.x.write(tx, "client", "mock") != nil || s.x.write(tx, "admin", r) != nil || s.x.write(tx, historyKey("admin", r.Owner), h) != nil || tx.Commit() != nil {
+		t.Fatal("seed")
+	}
+	return s, &downloads
+}
+
+func TestTabPreview(t *testing.T) {
+	s, downloads := previewFixture(t, []byte("0000ftypisom"))
+	b := pairWithPosters(t, s, true)
+	var snap uiSnapshot
+	b.send(uiRequest{Op: "read"}, 200, &snap)
+	past, id := snap.History.Rows[0].ID, snap.History.Rows[1].ID
+	b.send(uiRequest{Op: "thumbnail", ID: past}, 409, nil)
+	b.send(uiRequest{Op: "prepare", Action: "preview", ID: past}, 400, nil)
+	w := b.send(uiRequest{Op: "thumbnail", ID: id, Nearby: []string{past}}, 200, nil)
+	if w.Header().Get("Content-Type") != "image/png" && w.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatal("poster")
+	}
+	var approval struct{ Ticket string }
+	b.send(uiRequest{Op: "prepare", Action: "preview", ID: id, Revision: snap.Revisions[id]}, 200, &approval)
+	if *downloads != 0 {
+		t.Fatal("unapproved video")
+	}
+	req := uiRequest{Op: "confirm", Ticket: approval.Ticket}
+	w = b.send(req, 200, nil)
+	if w.Header().Get("Content-Type") != "video/mp4" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("preview headers")
+	}
+	b.send(req, 403, nil)
+	b.send(uiRequest{Op: "read"}, 200, &snap)
+	if *downloads != 1 || snap.Pages != 2 || snap.Reserved != 6 || snap.History.Rows[1].State != "review" {
+		t.Fatal("unexpected transfer, budget or decision")
+	}
+}
+
+func TestNoPostersBeforeCompleteRefresh(t *testing.T) {
+	s, _ := previewFixture(t, nil)
+	tx, _ := s.db.Begin()
+	var h historyIndex
+	key := historyKey("admin", "11")
+	if s.x.read(tx, key, &h) != nil {
+		t.Fatal("read history")
+	}
+	h.Current = nil
+	if s.x.write(tx, key, &h) != nil || tx.Commit() != nil {
+		t.Fatal("seed historical sources only")
+	}
+	calls := 0
+	s.x.transport = xTransport(func(*http.Request) (int, string) { calls++; return 503, "" })
+	b := pairWithPosters(t, s, true)
+	var snap uiSnapshot
+	b.send(uiRequest{Op: "read"}, 200, &snap)
+	b.send(uiRequest{Op: "thumbnail", ID: h.row("1", "7_2").ID, Nearby: []string{h.row("2", "7_2").ID}}, 409, nil)
+	if calls != 0 || snap.Thumbnails {
+		t.Fatal("historical sources enabled automatic X reads", calls)
+	}
+}

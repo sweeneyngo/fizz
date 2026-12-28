@@ -63,7 +63,10 @@
         Run this command in Terminal on this Mac. The code lasts three minutes.
         Pairing replaces any previous tab.
       </p>
-      <code id="code"></code>
+      <label
+        ><input type="checkbox" id="thumbs" checked /> Load current thumbnails
+        using X credits. May show sensitive images.</label
+      ><code id="code"></code>
       <div class="actions">
         <button id="renew">New code</button
         ><button class="primary" id="connect">Check pairing</button>
@@ -108,11 +111,6 @@
         </div>
         <article id="detail" class="panel detail"></article>
       </section>
-      <div class="spread footer">
-        <span id="sync"></span
-        ><button class="text" id="reload">Reload saved data</button
-        ><button class="text" id="lock">Lock tab</button>
-      </div>
     </main>
     <dialog aria-labelledby="prompt" aria-describedby="explain" id="dialog">
       <h2 id="prompt"></h2>

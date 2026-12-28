@@ -17,10 +17,10 @@ import (
 // Only an expanded, current, public post can supply a download target.
 // API visibility alone never establishes a right to copy.
 type XAttachment struct {
-	Key, Kind  string
-	DurationMS int64
-	target     string
-	smaller    []string
+	Key, Kind      string
+	DurationMS     int64
+	target, poster string
+	smaller        []string
 }
 type XPost struct {
 	ID, Author, State string
@@ -49,7 +49,8 @@ type xExpanded struct {
 		Media []struct {
 			Key        string `json:"media_key"`
 			Type, URL  string
-			DurationMS int64 `json:"duration_ms"`
+			Poster     string `json:"preview_image_url"`
+			DurationMS int64  `json:"duration_ms"`
 			Variants   []struct {
 				URL  string
 				Rate int    `json:"bit_rate"`
@@ -90,7 +91,7 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 		}
 		results[id] = XPost{ID: id, State: "unknown"}
 	}
-	q := url.Values{"ids": {strings.Join(ids, ",")}, "expansions": {"author_id,attachments.media_keys"}, "tweet.fields": {"attachments,author_id,edit_history_tweet_ids,possibly_sensitive,referenced_tweets,withheld"}, "user.fields": {"protected,withheld"}, "media.fields": {"media_key,type,url,variants,duration_ms"}}
+	q := url.Values{"ids": {strings.Join(ids, ",")}, "expansions": {"author_id,attachments.media_keys"}, "tweet.fields": {"attachments,author_id,edit_history_tweet_ids,possibly_sensitive,referenced_tweets,withheld"}, "user.fields": {"protected,withheld"}, "media.fields": {"media_key,type,url,variants,duration_ms,preview_image_url"}}
 	if reserve != nil {
 		q.Set("expansions", "attachments.media_keys")
 		q.Del("user.fields")
@@ -187,7 +188,9 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 					switch m.Type {
 					case "photo":
 						f.target = m.URL
+						f.poster = m.URL
 					case "video", "animated_gif":
+						f.poster = m.Poster
 						sort.SliceStable(m.Variants, func(i, j int) bool { return m.Variants[i].Rate > m.Variants[j].Rate })
 						for _, v := range m.Variants {
 							if v.MIME == "video/mp4" && allowedMedia(v.URL, m.Type) {
@@ -244,8 +247,26 @@ func (f XAttachment) fetch(t http.RoundTripper) ([]byte, error) {
 	if t == nil || !allowedMedia(f.target, f.Kind) {
 		return nil, ErrProvider
 	}
-	h := http.Client{Timeout: 90 * time.Second, Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, e := h.Get(f.target)
+	return fetchMedia(t, f.target, f.Kind, domain.MaxImport, 90*time.Second)
+}
+
+// Never fall back to the original for an automatic thumbnail request.
+var posterPath = regexp.MustCompile(`^/(media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)/[a-zA-Z0-9_/-]+[.](jpg|jpeg|png)$`)
+
+func (f XAttachment) Thumbnail(t http.RoundTripper) ([]byte, error) {
+	u, err := url.Parse(f.poster)
+	if err != nil || t == nil || u.Scheme != "https" || u.Host != "pbs.twimg.com" || u.User != nil || u.Fragment != "" || u.RawPath != "" || !posterPath.MatchString(u.Path) {
+		return nil, ErrProvider
+	}
+	ext := u.Path[strings.LastIndexByte(u.Path, '.'):]
+	u.Path = strings.TrimSuffix(u.Path, ext)
+	u.RawQuery = "format=jpg&name=small"
+	return fetchMedia(t, u.String(), "photo", 512<<10, 10*time.Second)
+}
+
+func fetchMedia(t http.RoundTripper, raw, kind string, limit int, timeout time.Duration) ([]byte, error) {
+	h := http.Client{Timeout: timeout, Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, e := h.Get(raw)
 	if e != nil {
 		return nil, ErrProvider
 	}
@@ -253,18 +274,18 @@ func (f XAttachment) fetch(t http.RoundTripper) ([]byte, error) {
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("media HTTP %d", res.StatusCode)
 	}
-	if res.ContentLength > domain.MaxImport {
+	if res.ContentLength > int64(limit) {
 		return nil, errOversize
 	}
-	data, e := io.ReadAll(io.LimitReader(res.Body, domain.MaxImport+1))
-	if len(data) > domain.MaxImport {
+	data, e := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
+	if len(data) > limit {
 		return nil, errOversize
 	}
 	if e != nil || len(data) < 12 {
 		return nil, ErrProvider
 	}
 	mime := http.DetectContentType(data)
-	if f.Kind == "photo" {
+	if kind == "photo" {
 		if mime != "image/jpeg" && mime != "image/png" {
 			return nil, ErrProvider
 		}

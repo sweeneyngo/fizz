@@ -14,9 +14,12 @@ The queue shows work still to do. History keeps past decisions and verified impo
 
 ## Local review on Mac
 
-Once the [Mac service](local/README.md) has an admin login and a connected X account, open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run `local/fizz admin ui CODE` from your checkout using the code shown in your own tab. Select **Check pairing**. Pairing replaces the previous grant. Lock the tab when finished. A grant ends after 12 hours, a server restart or expiry of the admin login.
+Once the [Mac service](local/README.md) has an admin login and a connected X account, open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run the command shown in your own tab, then select **Check pairing**. Pairing replaces the previous grant. Shift+Escape locks the tab. A grant ends after 12 hours, a server restart or expiry of the admin login.
 
-**Reload saved data** reads the same index as the CLI. **Refresh links** requests a paid X check after confirmation. Manual web actions use local ceilings of $10 per UTC month and 500 requests per UTC day. No automatic checks are enabled. The artwork is decorative. **Open on X** visits the original post in a separate tab.
+- With `local/fizz admin ui CODE --thumbnails`, visible current attachments can load sensitive thumbnails automatically. Uncheck the option before pairing or omit the flag to browse locally without automatic X reads.
+- **Preview** asks before downloading one photo or video for this tab. Playback starts muted. Close the preview to release it. No preview is added to Immich. Full previews use the existing 128 MiB media limit.
+- Reload the page to pick up CLI changes. **Refresh links** checks membership on X after confirmation. X metadata reads, including those for thumbnails and previews, use the same $10 monthly and 500 daily local ceilings. Nothing runs on a schedule.
+- **Details** shows the local ID, classification, source link and last full check. Past entries stay in history without automatic media requests.
 
 Review the attachment and rights before confirming any download. **Assess only** classifies locally. Import and manual labels can put an original in your Immich timeline. A retry can resume a transfer. Approvals expire after two minutes and work once.
 

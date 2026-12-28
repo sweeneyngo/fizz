@@ -655,7 +655,7 @@ header {
 .title button:hover,
 .choices button:hover,
 .actions button:hover,
-a.reveal:hover {
+.hero .reveal:hover {
   background: var(--green);
   color: var(--paper);
 }
@@ -1349,7 +1349,7 @@ h1:after {
 .actions button,
 .choices button,
 .title button,
-a.reveal {
+.hero .reveal {
   font:
     600 15px/1.1 -apple-system,
     BlinkMacSystemFont,
@@ -1378,7 +1378,7 @@ a.reveal {
 .choices button:nth-child(2),
 .choices button:nth-child(2):hover,
 .title button:hover,
-a.reveal {
+.hero .reveal {
   background: var(--green);
   color: var(--sheet);
   border-color: var(--green);
@@ -1386,12 +1386,12 @@ a.reveal {
 .actions button:hover,
 .choices button:hover,
 .actions .primary:not(:disabled):hover,
-a.reveal:hover {
+.hero .reveal:hover {
   box-shadow: 0 3px 0 color-mix(in srgb, var(--green) 36%, transparent);
   transform: translateY(-1px);
   background: color-mix(in srgb, var(--green) 88%, black);
 }
-a.reveal:hover {
+.hero .reveal:hover {
   transform: translate(-50%, -50%);
 }
 .choices button:nth-child(2) {
@@ -2075,7 +2075,7 @@ body[data-font="book"] .bar :is(.sample > span, .typebox, .typebox select) {
   color: var(--green);
   filter: url(#ink);
 }
-.hero a.reveal {
+.hero .reveal {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2152,4 +2152,71 @@ button:disabled {
 }
 body[inert] {
   cursor: progress;
+}
+
+main {
+  padding-bottom: 48px;
+}
+.source {
+  display: inline-flex;
+  color: var(--green);
+}
+.meta .source .i {
+  width: 17px;
+  height: 17px;
+}
+.thumb img,
+.hero .poster {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hero:has(.poster) .print {
+  display: none;
+}
+.hero.playing {
+  aspect-ratio: auto;
+  background: var(--ink);
+}
+.playing video,
+.playing img {
+  display: block;
+  width: 100%;
+  max-height: 55vh;
+  object-fit: contain;
+}
+.hero > a.text {
+  position: relative;
+  background: var(--sheet);
+  padding: 10px;
+  border-radius: 4px;
+}
+.detail .meta {
+  gap: 9px;
+}
+.detail .spread h2 {
+  font-size: clamp(20px, 2vw, 26px);
+}
+.detail summary {
+  padding: 3px 0;
+}
+.detail details .text {
+  display: inline-block;
+  margin-top: 6px;
+}
+.subactions:empty,
+.hint:empty,
+.actions:empty {
+  display: none;
+}
+#pair label {
+  display: block;
+  margin: 15px 0;
+  font-size: 14px;
+}
+#thumbs {
+  accent-color: var(--green);
 }
