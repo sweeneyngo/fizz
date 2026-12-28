@@ -169,10 +169,14 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		if record.Day != now.UTC().Format(time.DateOnly) {
 			record.Pages = 0
 		}
-		send(uiSnapshot{out.History, versions, queued, h.Refreshed, a.thumbnails, record.Budget.ReservedCents, record.Pages, a.expires})
+		send(uiSnapshot{out.History, versions, queued, h.Refreshed, a.thumbnails && h.Current != nil, record.Budget.ReservedCents, record.Pages, a.expires})
 	case "thumbnail":
 		if !a.thumbnails {
 			http.Error(w, "Thumbnails disabled.", 403)
+			return
+		}
+		if h.Current == nil {
+			http.Error(w, "Refresh current links before loading thumbnails.", 409)
 			return
 		}
 		s.webMedia(w, tx, h, record.Owner, req.ID, req.Nearby, true)

@@ -89,3 +89,26 @@ func TestTabPreview(t *testing.T) {
 		t.Fatal("unexpected transfer, budget or decision")
 	}
 }
+
+func TestNoPostersBeforeCompleteRefresh(t *testing.T) {
+	s, _ := previewFixture(t, nil)
+	tx, _ := s.db.Begin()
+	var h historyIndex
+	key := historyKey("admin", "11")
+	if s.x.read(tx, key, &h) != nil {
+		t.Fatal("read history")
+	}
+	h.Current = nil
+	if s.x.write(tx, key, &h) != nil || tx.Commit() != nil {
+		t.Fatal("seed historical sources only")
+	}
+	calls := 0
+	s.x.transport = xTransport(func(*http.Request) (int, string) { calls++; return 503, "" })
+	b := pairWithPosters(t, s, true)
+	var snap uiSnapshot
+	b.send(uiRequest{Op: "read"}, 200, &snap)
+	b.send(uiRequest{Op: "thumbnail", ID: h.row("1", "7_2").ID, Nearby: []string{h.row("2", "7_2").ID}}, 409, nil)
+	if calls != 0 || snap.Thumbnails {
+		t.Fatal("historical sources enabled automatic X reads", calls)
+	}
+}
