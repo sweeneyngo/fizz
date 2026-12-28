@@ -34,6 +34,9 @@ class PagesTest(unittest.TestCase):
             self.assertIn('href="app.css"', html)
             self.assertIn('src="app.js"', html)
             self.assertIn("connect-src 'self'", html)
+            self.assertIn("font-src data:;", html)
+            css = (site / "app.css").read_text()
+            self.assertEqual(css.count("data:font/woff2;base64,"), 2)
             self.assertIn('fetch("api"', (site / "app.js").read_text())
             with self.assertRaises(FileExistsError):
                 pages.build(site)

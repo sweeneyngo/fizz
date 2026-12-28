@@ -70,6 +70,12 @@ func TestReviewTab(t *testing.T) {
 	for _, path := range []string{"", "app.css", "app.js"} {
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, httptest.NewRequest("GET", origin+"/ui/"+path, nil))
+		if path == "" && !bytes.Contains([]byte(w.Header().Get("Content-Security-Policy")), []byte("font-src data:;")) {
+			t.Fatal("embedded fonts blocked")
+		}
+		if path == "app.css" && bytes.Count(w.Body.Bytes(), []byte("data:font/woff2;base64,")) != 2 {
+			t.Fatal("expected both local fonts")
+		}
 		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Security-Policy") == "" {
 			t.Fatal(path)
 		}
