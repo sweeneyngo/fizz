@@ -63,10 +63,10 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.browserUI(w, r, r.URL.Path, origin, false)
+	s.browserUI(w, r, r.URL.Path, origin, false, nil)
 }
 
-func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site string, hosted bool) {
+func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site string, hosted bool, owner *verifiedOwner) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -82,6 +82,9 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 		if e != nil {
 			http.NotFound(w, r)
 			return
+		}
+		if owner != nil && name == "index.html" {
+			b = bytes.Replace(b, []byte("<html "), []byte("<html data-access "), 1)
 		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
 		return
@@ -102,7 +105,13 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 	a := &s.browser
 	now := time.Now()
 	send := func(v any) { w.Header().Set("Content-Type", "application/json"); json.NewEncoder(w).Encode(v) }
-	if req.Op == "pair" {
+	if owner != nil {
+		a = owner.session(now)
+		if a == nil {
+			http.Error(w, "Sign in again.", 401)
+			return
+		}
+	} else if req.Op == "pair" {
 		key := token()
 		a.pending = digest(key)
 		a.code = token()[:10]
@@ -111,7 +120,7 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 		return
 	}
 	key := r.Header.Get("X-Fizz-Tab")
-	if len(key) != 64 || !bytes.Equal(a.tab, digest(key)) || !now.Before(a.expires) {
+	if owner == nil && (len(key) != 64 || !bytes.Equal(a.tab, digest(key)) || !now.Before(a.expires)) {
 		http.Error(w, "Pair this tab with Fizz.", 401)
 		return
 	}

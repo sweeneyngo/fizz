@@ -2388,3 +2388,5 @@ main {
     font-size: 14px;
   }
 }
+
+html[data-access] #pair > :not(#status) { display: none; }

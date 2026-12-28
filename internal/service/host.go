@@ -12,6 +12,7 @@ import (
 
 // OwnerHost deliberately has no generic Server routes or background workers.
 type OwnerHost struct {
+	access             *accessGate
 	server             *Server
 	origin, base, host string
 }
@@ -60,6 +61,14 @@ func (h *OwnerHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	var owner *verifiedOwner
+	if h.access != nil {
+		owner = h.access.verify(r)
+		if owner == nil {
+			http.Error(w, "Sign in to Fizz.", http.StatusUnauthorized)
+			return
+		}
+	}
 	if r.Method == "GET" && r.URL.Path == strings.TrimSuffix(h.base, "/") {
 		http.Redirect(w, r, h.base, http.StatusPermanentRedirect)
 		return
@@ -76,11 +85,14 @@ func (h *OwnerHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.server.browserUI(w, r, "/ui/"+rel, h.origin, true)
+	h.server.browserUI(w, r, "/ui/"+rel, h.origin, true, owner)
 }
 
 // Pair is only called from a private, local Unix socket.
 func (h *OwnerHost) Pair(code string, thumbs bool) bool {
+	if h.access != nil {
+		return false
+	}
 	s := h.server
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -6,6 +6,9 @@ services:
       context: ..
     entrypoint: ["fizz-host"]
     environment:
+      FIZZ_ACCESS_TEAM: ${FIZZ_ACCESS_TEAM:-}
+      FIZZ_ACCESS_AUD: ${FIZZ_ACCESS_AUD:-}
+      FIZZ_ACCESS_EMAIL: ${FIZZ_ACCESS_EMAIL:-}
       FIZZ_CONTAINER: "1"
       FIZZ_PUBLIC_URL: ${FIZZ_PUBLIC_URL:?set the public HTTPS origin}
     ports:
