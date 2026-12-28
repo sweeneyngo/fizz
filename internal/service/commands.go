@@ -75,8 +75,11 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 		return errors.New("unknown source")
 	}
 	i := u.Queue[c.ID]
+	if i != nil && i.Import != nil && !owner {
+		i = nil
+	}
 	if i != nil && i.Import != nil {
-		if !owner || c.All {
+		if c.All {
 			return errors.New("owner only, select one import")
 		}
 		return s.manual(u, i, c, out)

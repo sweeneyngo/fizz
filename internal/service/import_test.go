@@ -2,9 +2,11 @@ package service
 
 import (
 	"bytes"
+	"github.com/sweeneyngo/fizz/internal/providers"
 	"image"
 	"image/color"
 	"image/png"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -119,5 +121,40 @@ func TestImports(t *testing.T) {
 	var count int
 	if s.db.QueryRow("SELECT count(*) FROM staged").Scan(&count) != nil || count != 0 {
 		t.Fatal("retained media")
+	}
+}
+
+func TestPrivateImportPresence(t *testing.T) {
+	u := newAccount("member")
+	u.Queue["known"] = &Item{ID: "known", Import: &ImportInfo{}}
+	s := new(Server)
+	for _, op := range []string{"show", "approve", "label", "dismiss", "retry"} {
+		check := func(id string) error { return s.command(u, "admin", Command{Op: op, ID: id}, new(Response)) }
+		if a, b := check("known"), check("absent"); a == nil || b == nil || a.Error() != b.Error() {
+			t.Errorf("revealed private item through %s", op)
+		}
+	}
+	i := &Item{State: Failed, Import: &ImportInfo{}, Error: "failed transfer"}
+	db, e := Open(filepath.Join(t.TempDir(), "dismiss.db"), false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	u.tx, _ = db.db.Begin()
+	defer u.tx.Rollback()
+	if e = db.manual(u, i, Command{Op: "dismiss"}, new(Response)); e != nil || i.Error != "" {
+		t.Error("stale error after dismissal")
+	}
+}
+func TestAPNG(t *testing.T) {
+	if _, e := exec.LookPath("ffmpeg"); e != nil {
+		t.Skip("ffmpeg absent")
+	}
+	b, e := exec.Command("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=2:duration=1", "-f", "apng", "pipe:1").Output()
+	if e != nil || !bytes.Contains(b, []byte("acTL")) {
+		t.Fatal("missing animation")
+	}
+	if a, _, e := providers.Inspect(scored{}, b); e == nil && a.Risk != nil {
+		t.Error("scored APNG cover only")
 	}
 }

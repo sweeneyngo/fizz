@@ -3,6 +3,7 @@ package providers
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -79,6 +80,16 @@ func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
 		f.MIME = "image/" + kind
 		switch kind {
 		case "jpeg", "png":
+			// Go decodes only the APNG cover. Reject animation control chunks.
+			if kind == "png" {
+				for b := data[8:]; len(b) >= 12; {
+					size := uint64(binary.BigEndian.Uint32(b)) + 12
+					if size > uint64(len(b)) || string(b[4:8]) == "acTL" {
+						return f, nil, badMedia
+					}
+					b = b[size:]
+				}
+			}
 			im, _, e := image.Decode(bytes.NewReader(data))
 			if e != nil {
 				return f, nil, badMedia

@@ -147,6 +147,7 @@ func (s *Server) manual(u *Account, i *Item, c Command, out *Response) error {
 			i.Move(Pending)
 		}
 		i.Move(Dismissed)
+		i.Error = ""
 		if e := u.drop(i); e != nil {
 			return e
 		}
