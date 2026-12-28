@@ -57,6 +57,32 @@ fizz status --json
 - Run with `--simulate` to enable `fizz simulate tag`, `album` or `cleanup` for one failure. Use `fizz retry ID` after inspecting the error. Simulate a change with `fizz simulate private 101`, `deleted 101` or `edited 101`.
 - Use `fizz pause`, `resume`, `disconnect x` and `disconnect immich` per owner. Reissue an invite with a fresh file name to invalidate that user's session. Sessions expire after 30 days. Discard consumed invites. CLI sessions are stored in a private file bound to FIZZ_URL. On Windows restrict the config directory ACL to the user.
 
+## Docker CLI setup
+
+Run `./setup` from this checkout with Docker Compose on Linux or macOS. Follow the prompts to start the review server and optionally create a second local test login. The wizard keeps the two sessions inside the private fizzreview volume. Anyone with local Docker control can access both. Only use a Docker context you control. On this Mac with Colima, set `DOCKER_CONTEXT=colima-fizz` in the shell first.
+
+```sh
+./setup admin import photo.jpg clip.mp4
+./setup admin list --source manual
+./setup admin show ID
+./setup admin label ID SFW
+./setup admin dismiss ID
+./setup stop
+./setup start
+```
+
+Stdin carries the selected files. No host folders are mounted. The model runs on CPU in the container. A model error leaves items for manual review. The container cannot share manual files to Immich or read X. For the isolated Immich integration use the Mac stack. Back up the stopped volume privately, including pending originals, database and sessions. Run the wizard again to reuse existing sessions. Use `docker compose -p fizzreview` for direct wizard project commands. When a session expires after 30 days, issue a new one inside the container. This invalidates the previous login for that user.
+
+```sh
+docker compose -p fizzreview exec -T fizz sh -ec '
+  umask 077
+  export FIZZ_HOME=/data/admin
+  fizz-server --invite admin --out /data/admin/renew
+  fizz login < /data/admin/renew
+  rm /data/admin/renew
+'
+```
+
 ## Container and recovery
 
 `docker compose up --build -d` publishes only on loopback. Provision each user with `docker compose exec fizz fizz-server --invite admin --out /data/admin.key` and copy the invite to a private file with `docker compose cp fizz:/data/admin.key ./admin.key` outside version control. Keep permissions restricted. Repeat for member. Check `docker compose ps` and `curl -f http://127.0.0.1:8787/healthz`. Use a private network and a TLS reverse proxy for another machine. Never expose the raw container port or log authorization headers. Set FIZZ_URL to the HTTPS origin without a trailing slash.

@@ -1,0 +1,62 @@
+#!/bin/sh
+# Local, single-operator Docker wizard. A separate project keeps existing
+# deployments and their invites out of the setup path.
+set -eu
+root=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+compose() {
+ if docker compose version >/dev/null 2>&1; then
+  docker compose -p fizzreview -f "$root/compose.yaml" "$@"
+ else
+  docker-compose -p fizzreview -f "$root/compose.yaml" "$@"
+ fi
+}
+cli() { compose exec -T -e FIZZ_HOME="/data/$user" fizz fizz "$@"; }
+init() {
+ compose exec -T fizz sh -eu -c '
+ umask 077
+ dir="/data/$1"
+ mkdir -p "$dir"
+ export FIZZ_HOME="$dir"
+ if [ ! -f "$dir/session" ]; then
+   if [ ! -f "$dir/invite" ]; then fizz-server --invite "$1" --out "$dir/invite"; fi
+   fizz login < "$dir/invite"
+   rm "$dir/invite"
+ fi
+ fizz status
+ ' sh "$user"
+}
+case ${1:-} in
+ stop) compose stop; exit;;
+ start) compose up -d --wait; exit;;
+ admin|member)
+ user=$1
+ shift
+ if [ "${1:-}" = import ]; then
+  shift
+  [ "$#" -gt 0 ] || { echo 'Supply one or more files.' >&2; exit 2; }
+  rc=0
+  for path do
+   if [ ! -f "$path" ] || [ -L "$path" ]; then echo 'Expected a regular file.' >&2; rc=1; continue; fi
+   cli import - < "$path" || rc=1
+  done
+  exit "$rc"
+ fi
+ cli "$@"
+ exit;;
+ '') ;;
+ *) echo 'Usage: ./setup [start|stop|admin COMMAND|member COMMAND]' >&2; exit 2;;
+esac
+echo 'Fizz • Local Docker setup'
+echo 'Review only. Staged files are stored in a private Docker volume without encryption.'
+echo 'No personal Immich, X or external upload destination. Local port 8787.'
+printf 'Build and start Fizz? [y/N] '
+read -r start
+case "$start" in y|Y|yes) ;; *) exit 0;; esac
+printf 'Also set up a second local test login? [y/N] '
+read -r second
+compose up -d --build --wait --wait-timeout 90
+user=admin
+init
+case "$second" in y|Y|yes) user=member; init;; esac
+echo 'Try ./setup admin import FILE then ./setup admin list --source manual'
+echo 'Stop with ./setup stop. Restart with ./setup start.'

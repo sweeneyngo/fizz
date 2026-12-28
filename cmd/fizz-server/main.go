@@ -22,6 +22,7 @@ func main() {
 	faults := flag.Bool("simulate", false, "enable fixture fault commands")
 	dir := flag.String("local-immich", "", "encrypted local Immich config directory")
 	key := flag.String("key", "", "server key file")
+	modelDir := flag.String("model", "", "local classifier directory for review-only mode")
 	flag.Parse()
 	if *path == "" || *path == ":memory:" {
 		log.Fatal("use a persistent database")
@@ -75,15 +76,19 @@ func main() {
 				log.Fatal("cannot initialize encrypted X connections")
 			}
 		}
-		model, err := classifier.Open(filepath.Join(*dir, "model"))
+		*modelDir = filepath.Join(*dir, "model")
+		fmt.Println("Fizz local Immich test destination, separate read-only X queue")
+	} else {
+		fmt.Println("Fixture destination. Manual imports are review only.")
+	}
+	if *modelDir != "" {
+		model, err := classifier.Open(*modelDir)
 		if err != nil {
 			log.Print("Model unavailable. Unconfirmed items require manual review.")
 		}
 		defer model.Close()
 		s.UseClassifier(model)
-		fmt.Println("Fizz local Immich, generated media, separate read-only X queue", model.Version())
-	} else {
-		fmt.Println("Fizz fixture mode. No real provider access.")
+		fmt.Println(model.Version())
 	}
 	go func() {
 		ticker := time.NewTicker(time.Minute)
