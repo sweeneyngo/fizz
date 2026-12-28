@@ -60,11 +60,14 @@ curl -fs --retry-connrefused --retry 5 http://127.0.0.1:18787/healthz || { echo 
 for user in admin member; do
  if [ ! -e "$state/$user/session" ]; then
   local/fizz "$user" login < "$state/$user.invite"
+ fi
+ if [ ! -e "$state/$user/initialized" ]; then
   local/fizz "$user" connect immich
   local/fizz "$user" connect x
   local/fizz "$user" config sync --source likes --enabled
   local/fizz "$user" config sync --source bookmarks --enabled
   local/fizz "$user" config album --album Artwork --enabled --confirm
   local/fizz "$user" sync
+  touch "$state/$user/initialized"
  fi
 done
