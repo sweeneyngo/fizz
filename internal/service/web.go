@@ -59,17 +59,21 @@ func (s *Server) pairUI(w http.ResponseWriter, actor string, session []byte, cod
 	json.NewEncoder(w).Encode(Response{Message: "Paired this Fizz tab for up to 12 hours."})
 }
 func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	if r.Host != "127.0.0.1:18787" {
 		http.NotFound(w, r)
 		return
 	}
+	s.browserUI(w, r, r.URL.Path, origin, false)
+}
+
+func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site string, hosted bool) {
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	if r.Method == http.MethodGet {
 		files := map[string]string{"/ui/": "index.html", "/ui/app.css": "app.css", "/ui/app.js": "app.js"}
-		name, ok := files[r.URL.Path]
+		name, ok := files[path]
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -82,8 +86,8 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
 		return
 	}
-	if r.Method != "POST" || r.URL.Path != "/ui/api" || r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/json" {
-		http.Error(w, "local Fizz tab required", 403)
+	if r.Method != "POST" || path != "/ui/api" || r.Header.Get("Origin") != site || r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "same-origin Fizz tab required", 403)
 		return
 	}
 	var req uiRequest
@@ -103,12 +107,12 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		a.pending = digest(key)
 		a.code = token()[:10]
 		a.pairUntil = now.Add(3 * time.Minute)
-		send(map[string]string{"key": key, "code": a.code})
+		send(map[string]any{"key": key, "code": a.code, "hosted": hosted})
 		return
 	}
 	key := r.Header.Get("X-Fizz-Tab")
 	if len(key) != 64 || !bytes.Equal(a.tab, digest(key)) || !now.Before(a.expires) {
-		http.Error(w, "Pair this tab with the Mac CLI.", 401)
+		http.Error(w, "Pair this tab with Fizz.", 401)
 		return
 	}
 	if req.Op == "lock" {
@@ -123,7 +127,7 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var authorized bool
-	if tx.QueryRow("SELECT EXISTS(SELECT 1 FROM users WHERE name='admin' AND session=? AND expires>?)", a.session, now.Unix()).Scan(&authorized) != nil || !authorized {
+	if !hosted && (tx.QueryRow("SELECT EXISTS(SELECT 1 FROM users WHERE name='admin' AND session=? AND expires>?)", a.session, now.Unix()).Scan(&authorized) != nil || !authorized) {
 		*a = browserAccess{}
 		http.Error(w, "Mac session expired.", 401)
 		return

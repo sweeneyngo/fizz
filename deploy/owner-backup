@@ -1,0 +1,21 @@
+#!/bin/sh
+# On-demand only. The online app never mounts the recovery key or archives.
+set -eu
+umask 077
+: "${FIZZ_STATE:?set FIZZ_STATE to the absolute private state directory}"
+case "$FIZZ_STATE" in /*) ;; *) echo 'absolute FIZZ_STATE required' >&2; exit 2;; esac
+image="fizz-owner:${FIZZ_TAG:-local}"
+file="owner-$(date -u +%Y%m%dT%H%M%SZ).fizz"
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$FIZZ_STATE/data,dst=/data,readonly" \
+  --mount "type=bind,src=$FIZZ_STATE/keys,dst=/keys,readonly" \
+  --mount "type=bind,src=$FIZZ_STATE/backups,dst=/backups" \
+  --entrypoint fizz-backup "$image" --db /data/owner.db --key /keys/server.key \
+  --recovery-key /keys/recovery.key --archive "/backups/$file" export
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
+  --mount "type=bind,src=$FIZZ_STATE/keys/recovery.key,dst=/recovery.key,readonly" \
+  --mount "type=bind,src=$FIZZ_STATE/backups/$file,dst=/archive,readonly" \
+  --entrypoint sh "$image" -ec 'fizz-backup --key /tmp/new.key key
+    fizz-backup --db /tmp/verify.db --key /tmp/new.key --recovery-key /recovery.key --archive /archive restore'
+printf 'Verified %s\n' "$file"

@@ -4,7 +4,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
-RUN CGO_ENABLED=0 go build -p 2 -trimpath -o /out/ ./cmd/fizz ./cmd/fizz-server && mkdir /data
+RUN CGO_ENABLED=0 go build -p 2 -trimpath -o /out/ ./cmd/fizz ./cmd/fizz-server ./cmd/fizz-host ./cmd/fizz-backup && mkdir /data
 
 FROM node:24-alpine AS model
 WORKDIR /build
