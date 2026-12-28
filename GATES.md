@@ -2,7 +2,7 @@
 
 **Enabled** Two local accounts, invitation and session rotation, consent, discovery, review, approval, duplicate resolution, tagging, placement, individual cleanup, retry and source changes. The default mode simulates both providers. An explicit Mac test mode runs real Immich 4.0.1 on loopback. Each account has an isolated library. Both reference the same Artwork album. The server commits a command and its fixture effects in a single SQLite transaction. The one-process worker serializes commands. A crashed fixture transaction rolls back. This design cannot guarantee atomicity across real external services.
 
-**Private Mac pilot** Only explicit owner commands can inspect live attachments and send individually authorized media to a private album. See [the CLI instructions](local/README.md#private-x-media). Tests use mock X and Immich transports. Shared X transfers, unattended retention, automatic deletion and claims about classifier accuracy remain outside this pilot. Provider access alone cannot confirm a particular use case.
+**Private Mac pilot** Only explicit owner commands can inspect live attachments and send individually authorized media directly to the owner's library or to a private test album. See [the CLI instructions](local/README.md#private-x-media). Tests use mock X and Immich transports. Shared X transfers, unattended retention, automatic deletion and claims about classifier accuracy remain outside this pilot. Provider access alone cannot confirm a particular use case.
 
 ## X
 
