@@ -4,19 +4,19 @@
 
 ## V0 release checklist
 
-The goal is a CLI workflow for two people who control their own sources, review decisions and Immich destinations. The live Mac pilot supports a single operator. The two-user walkthrough uses a generated source.
+The hosted pilot serves one owner through Cloudflare Access. Daily checks are off. The CLI and local two-user walkthrough remain available separately. The original brief below records earlier scope decisions.
 
-| Area | Working today | Remaining release check |
+| Area | Verified | Still open |
 | --- | --- | --- |
-| Discovery | Read-only X access, manual membership refresh, review queue and permanent history | Confirm the intended use with X before expanding live access. Verify per-user limits and reconnect behavior on the release installation. |
-| Transfers | Individual approvals, direct personal imports, duplicate checks, retries and tag verification | Passed with two local users, a shared test album, generated sources, partial failure, recovery and opt-out. |
-| Classification | Local CPU inference and manual decisions | Record limitations for sampled video and uncertain results. The benign benchmark cannot measure missed NSFW cases. |
-| Operations | Docker setup, restart checks and a backup restore in the offline walkthrough | Clean Fizz restore passed against local Immich, including wrong-key rejection, session rotation and retained decisions. Verify backups separately on any deployment host. |
-| Source changes | Owner checks can flag changed sources and destinations | Exercise the response to unavailable sources and revoked access. Keep destructive actions disabled for live accounts. |
+| Web review | Signed-in desktop and phone-width checks, signed-out denial, direct post links, single and list views, approval dialogs | Confirm one authorized transfer in the hosted UI. Check the exact file, tag and history outcome in Immich. |
+| Discovery | Read-only likes and bookmarks, historical pagination, membership refresh and durable decisions | Confirm the original X use case, including display, offline copies, inference and retention. Resolve change and removal obligations before broader use. |
+| Recovery | Simulated token rotation, Access expiry and incomplete feeds. Local two-user recovery with generated sources | Verify reconnect on an isolated installation without invalidating the live account. |
+| Classifier | CPU inference, threshold checks, repeatability on generated benign scenes, sampled video checks | Missed NSFW cases remain unmeasured. Keep uncertain decisions manual. |
+| Operations | Encrypted owner snapshot restored in isolation on the deployment host | Backups are on demand. Decide on automatic retention and independent disaster recovery. Immich originals need separate backups. |
 
 ## After V0
 
-Gather feedback on the CLI and the Mac pilot’s local review interface. Additional sources, messaging integrations and broader tagging are deferred.
+Consider additional users or sources only after confirming permissions, isolation and retention. Keep unattended imports and destructive X actions disabled.
 
 ## Original design and acceptance criteria
 
