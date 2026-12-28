@@ -1,0 +1,65 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"github.com/sweeneyngo/fizz/internal/service"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"time"
+)
+
+func main() {
+	path := flag.String("db", "fizz.db", "private database path")
+	listen := flag.String("listen", "127.0.0.1:8787", "listen address")
+	invite := flag.String("invite", "", "issue or rotate admin or member invite and revoke session")
+	file := flag.String("out", "", "new private invite file")
+	faults := flag.Bool("simulate", false, "enable fixture fault commands")
+	flag.Parse()
+	if *path == "" || *path == ":memory:" {
+		log.Fatal("use a persistent database")
+	}
+	f, e := os.OpenFile(*path, os.O_RDWR|os.O_CREATE, 0600)
+	if e != nil {
+		log.Fatal("cannot open database")
+	}
+	info, e := f.Stat()
+	f.Close()
+	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		log.Fatal("database must be private")
+	}
+	s, e := service.Open(*path, *faults)
+	if e != nil {
+		log.Fatal("cannot initialize database")
+	}
+	defer s.Close()
+	if *invite != "" {
+		w, e := os.OpenFile(*file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			log.Fatal("provide a new --out file")
+		}
+		err := s.Invite(*invite, w)
+		if w.Close() != nil || err != nil {
+			log.Fatal("invite failed")
+		}
+		return
+	}
+	host, _, e := net.SplitHostPort(*listen)
+	if e != nil || !net.ParseIP(host).IsLoopback() && os.Getenv("FIZZ_CONTAINER") != "1" {
+		log.Fatal("use loopback or private container network")
+	}
+	fmt.Println("Fizz fixture mode. No real provider access.")
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for now := range ticker.C {
+			if s.Tick(now) != nil {
+				log.Print("scheduled check failed")
+			}
+		}
+	}()
+	server := http.Server{Addr: *listen, Handler: s, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}

@@ -1,0 +1,197 @@
+package contracts
+
+import (
+	"bytes"
+	"crypto/sha1"
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sweeneyngo/fizz/internal/domain"
+	"github.com/sweeneyngo/fizz/internal/providers"
+)
+
+type fake func(*http.Request) (int, string)
+
+func (f fake) RoundTrip(r *http.Request) (*http.Response, error) {
+	status, body := f(r)
+	return &http.Response{StatusCode: status, Header: http.Header{"Retry-After": {"60"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+func TestX(t *testing.T) {
+	v, e := NewVault(make([]byte, 32))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var sealed []byte
+	x := X{Owner: "42", ClientID: "test", Save: func(tok Tokens) error { sealed = v.Seal("42", "x", tok); return nil }}
+	status := 200
+	refreshes := 0
+	x.Transport = fake(func(r *http.Request) (int, string) {
+		if r.URL.Host != "x.invalid" {
+			t.Fatal("unexpected host")
+		}
+		if r.URL.Path == "/2/oauth2/token" {
+			if r.FormValue("grant_type") == "refresh_token" {
+				refreshes++
+			} else if r.FormValue("code_verifier") == "" {
+				t.Fatal("missing verifier")
+			}
+			return 200, `{"access_token":"fixture-token","refresh_token":"fixture-refresh","expires_in":3600}`
+		}
+		if r.Header.Get("Authorization") != "Bearer fixture-token" {
+			t.Fatal("missing bearer")
+		}
+		if status != 200 {
+			return status, "fixture-token"
+		}
+		switch r.URL.Path {
+		case "/2/users/me":
+			return 200, `{"data":{"id":"42"}}`
+		case "/2/users/42/liked_tweets":
+			if r.URL.Query().Get("pagination_token") == "two" {
+				return 200, `{"data":[{"id":"10"}],"meta":{}}`
+			}
+			return 200, `{"data":[{"id":"9"}],"meta":{"next_token":"two"}}`
+		case "/2/users/42/likes/9":
+			if r.Method != "DELETE" {
+				t.Fatal("wrong method")
+			}
+			return 200, `{"data":{"liked":false}}`
+		case "/2/users/42/bookmarks":
+			return 200, `{"data":[{"id":"9"}],"meta":{}}`
+		}
+		return 404, ""
+	})
+	login, _ := url.Parse(x.Begin(true))
+	state := login.Query().Get("state")
+	if x.Callback("bad", "code") == nil || x.Callback(state, "code") != nil || x.Callback(state, "code") == nil {
+		t.Fatal("state")
+	}
+	if bytes.Contains(sealed, []byte("fixture-token")) {
+		t.Fatal("plaintext")
+	}
+	if _, e := v.Open("43", "x", sealed); e == nil {
+		t.Fatal("cross-account read")
+	}
+	if _, e := v.Open("42", "x", sealed); e != nil {
+		t.Fatal(e)
+	}
+	x.token.Expires = time.Now()
+	a, next, e := x.Links("likes", "")
+	if e != nil || next != "two" || refreshes != 1 {
+		t.Fatal("page one", e)
+	}
+	b, _, e := x.Links("likes", next)
+	if e != nil || b[0] != "10" {
+		t.Fatal("page two")
+	}
+	c, _, e := x.Links("bookmarks", "")
+	if e != nil || a[0] != c[0] {
+		t.Fatal("overlap")
+	}
+	if x.Remove("likes", "9", false) == nil || x.Remove("likes", "9", true) != nil {
+		t.Fatal("consent")
+	}
+	status = 429
+	if _, _, e = x.Links("likes", ""); e != ErrRate || time.Until(x.RetryAt) < 59*time.Second {
+		t.Fatal("rate limit")
+	}
+	status = 401
+	x.RetryAt = time.Time{}
+	if _, _, e = x.Links("likes", ""); e != ErrAuth || x.token.Access != "" {
+		t.Fatal("revocation")
+	}
+}
+func TestImmich(t *testing.T) {
+	data := providers.Fixture("green")
+	hash := sha1.Sum(data)
+	checksum := base64.StdEncoding.EncodeToString(hash[:])
+	m := Immich{Owner: "A", AlbumID: "shared", Key: "fixture", TagIDs: map[domain.Label]string{domain.Safe: "safe"}}
+	role, owner, version := "editor", "A", "4"
+	uploaded, tagged, placed, partial := false, false, false, true
+	m.Transport = fake(func(r *http.Request) (int, string) {
+		if r.Header.Get("x-api-key") != "fixture" || r.URL.Host != "immich.invalid" {
+			t.Fatal("auth")
+		}
+		switch r.URL.Path {
+		case "/api/server/version":
+			return 200, `{"major":` + version + `}`
+		case "/api/users/me":
+			return 200, `{"id":"A"}`
+		case "/api/albums/shared":
+			return 200, `{"id":"shared","shared":true,"albumName":"Artwork","albumUsers":[{"role":"` + role + `","user":{"id":"A"}}]}`
+		case "/api/assets":
+			f, _, e := r.FormFile("assetData")
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer f.Close()
+			b, _ := io.ReadAll(f)
+			if !bytes.Equal(b, data) {
+				t.Fatal("upload corrupted")
+			}
+			if uploaded {
+				return 200, `{"id":"a","status":"duplicate"}`
+			}
+			uploaded = true
+			return 201, `{"id":"a","status":"created"}`
+		case "/api/assets/a":
+			tags := "[]"
+			if tagged {
+				tags = `[{"id":"safe","value":"SFW"}]`
+			}
+			return 200, `{"id":"a","ownerId":"` + owner + `","isOffline":false,"isTrashed":false,"checksum":"` + checksum + `","tags":` + tags + `}`
+		case "/api/albums":
+			if r.URL.Query().Get("assetId") != "a" {
+				t.Fatal("missing asset filter")
+			}
+			if placed {
+				return 200, `[{"id":"shared"}]`
+			}
+			return 200, "[]"
+		case "/api/tags/safe/assets":
+			tagged = true
+			return 200, `[{"id":"a","success":true}]`
+		case "/api/albums/shared/assets":
+			if partial {
+				return 200, `[{"id":"a","success":false}]`
+			}
+			placed = true
+			return 200, `[{"id":"a","success":true}]`
+		}
+		return 404, ""
+	})
+	for range 2 {
+		if a, e := m.Upload("A", data); a != "a" || e != nil {
+			t.Fatal("upload", e)
+		}
+	}
+	owner = "B"
+	if _, ok := m.Get("a"); ok {
+		t.Fatal("wrong owner")
+	}
+	owner = "A"
+	if m.Place("a", "Artwork") == nil || m.Tag("a", domain.Safe) != nil || m.Place("a", "Artwork") == nil {
+		t.Fatal("partial success")
+	}
+	partial = false
+	if e := m.Place("a", "Artwork"); e != nil {
+		t.Fatal(e)
+	}
+	if a, ok := m.Get("a"); !ok || a.Album != "Artwork" || a.Tag != domain.Safe {
+		t.Fatal("verification")
+	}
+	role = "viewer"
+	if m.Check() == nil {
+		t.Fatal("viewer allowed")
+	}
+	role = "editor"
+	version = "3"
+	if m.Check() == nil {
+		t.Fatal("unsupported version")
+	}
+}

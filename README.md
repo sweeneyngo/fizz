@@ -1,5 +1,9 @@
 # Fizz
 
+**V0 fixture build** · [Run the two-user CLI](RUNBOOK.md) · [Integration decisions and remaining gates](GATES.md)
+
+The Go server uses SQLite and generates its own test media. No live X or Immich calls are enabled. The roadmap below is the original release brief. See the gate report for tested scope.
+
 ## V0 release scope (latest owner decisions, December 27, 2026)
 
 This section supersedes older V0.5 terminology and the original no-ML assumption: ship the CLI and two-user import workflow with lightweight NSFW tagging as the only ML feature. Stop at V0 when the acceptance walkthrough passes; do not build speculative later features. No GUI, custom training, general tag generation, cross-account deduplication, Discord/Telegram integration or additional source adapters in V0. Keep the core deliberately small.
@@ -26,7 +30,7 @@ Use Immich for same-owner exact-byte deduplication and Fizz for source/post/atta
 - Discord webhooks and Telegram bots could notify users of new items, failed jobs or completed imports, and issue authorized queue commands later. Keep CLI and any future UI/bot transport thin: the authenticated server's typed command/service layer owns authorization, consent, idempotency and state transitions. A notification adapter can consume simple job-result events later; no event bus or chatbot in V0. Require explicit enrollment linking chat identity to a Fizz account, verify recipient/audience, preserve admin/member grants, prevent replay, never expose secrets or private/sensitive media in notifications, and require explicit confirmation for bulk or destructive operations. Bots must not bypass provider consent or send unsolicited messages. Future platform choices are independent of current release readiness.
 
 
-A small, self-hosted, CLI-first Go service for turning social-media likes and bookmarks into a review queue and transferring approved, eligible photos/videos to a shared Immich album. This repository is a specification; implementation has not started.
+A small, self-hosted, CLI-first Go service for turning social-media likes and bookmarks into a review queue and transferring approved, eligible photos/videos to a shared Immich album. The executable currently runs with generated fixtures.
 
 ## Goal and workflow
 
@@ -79,7 +83,7 @@ Suggested packages: cmd/fizz (CLI), cmd/fizz-server (HTTP API and worker), inter
 - Cleanup: only after all selected attachments and album placement are verified; only with that owner's consent and relevant current source membership. Remove individually using the documented endpoint, record acknowledged result, then complete. Do not remove unrelated likes/bookmarks. If upload partially succeeds, retry only remaining work. If cleanup fails, keep verified assets and retry cleanup independently without uploading again. If user cancels or revokes consent, stop pending jobs before more external changes.
 - Compliance: keep source mapping and periodically revalidate API-derived retained content, independently of discovery sync; record policy obligations and configured limit. Update/remove only Fizz-managed affected assets and associated album entries promptly when required, never delete unrelated user media or shared deduped assets without verifying ownership/reference scope. If a request requires removal, honor required deadline. No ability to maintain compliance = don't retain media via that source.
 
-## Proposed CLI (acceptance contract, not implemented)
+## CLI acceptance contract
 
     fizz login
     fizz connect x

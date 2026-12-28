@@ -1,0 +1,126 @@
+package domain
+
+import "time"
+
+type State string
+
+const (
+	Pending     State = "pending"
+	Approved    State = "approved"
+	Failed      State = "failed"
+	Verified    State = "verified"
+	Cleanup     State = "cleanup-pending"
+	Complete    State = "complete"
+	Dismissed   State = "dismissed"
+	Unavailable State = "unavailable"
+)
+
+type Label string
+
+const (
+	Safe      Label = "SFW"
+	Sensitive Label = "NSFW"
+	Review    Label = "review"
+)
+
+func (l Label) Confirmed() bool { return l == Safe || l == Sensitive }
+
+type Result struct {
+	Label      Label
+	Confidence float64
+	Model      string
+}
+type Attachment struct {
+	ID, MIME, Checksum, Asset string
+	Result
+	Override Label
+	Verified bool
+}
+
+func (a Attachment) Effective() Label {
+	if a.Override.Confirmed() {
+		return a.Override
+	}
+	return a.Label
+}
+
+type Item struct {
+	ID, Owner, URL, Author, Actor string
+	Date                          time.Time
+	Sources                       map[string]bool
+	Files                         []Attachment
+	State                         State
+	Error                         string
+	CleanupSources                map[string]bool
+	Attempts                      int
+}
+
+func (i Item) Ready() bool {
+	if len(i.Files) == 0 {
+		return false
+	}
+	for _, a := range i.Files {
+		if !a.Effective().Confirmed() {
+			return false
+		}
+	}
+	return true
+}
+func (i *Item) Move(to State) bool {
+	if to == Unavailable {
+		i.State = to
+		return true
+	}
+	switch i.State {
+	case Pending:
+		if to != Dismissed && (to != Approved || !i.Ready()) {
+			return false
+		}
+	case Failed:
+		if to != Approved {
+			return false
+		}
+	case Approved:
+		if to != Pending && to != Failed && to != Verified {
+			return false
+		}
+		if to == Verified {
+			if !i.Ready() {
+				return false
+			}
+			for _, a := range i.Files {
+				if !a.Verified || a.Asset == "" {
+					return false
+				}
+			}
+		}
+	case Verified:
+		if to != Cleanup && to != Complete {
+			return false
+		}
+	case Cleanup:
+		if to != Complete {
+			return false
+		}
+	default:
+		return false
+	}
+	i.State = to
+	return true
+}
+
+type Command struct {
+	Op, User, ID, Source, Album, Status, Since, File, Value string
+	All, DryRun, Confirm, Enabled, Disabled                 bool
+}
+type Response struct {
+	Items  []*Item
+	Status []Status
+}
+type Status struct {
+	User                                                       string
+	Admin, Delegate, Cleanup, Paused, X, Immich, Refresh, Poll bool
+	Album                                                      string
+	Sources                                                    map[string]bool
+	Assets, Uploads, Inferences, Removals                      int
+}
