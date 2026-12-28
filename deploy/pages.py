@@ -10,7 +10,7 @@ FILES = ("index.html", "app.js", "app.css")
 HOST = "www.ifuxyl.dev"
 ACCESS = ".cloudflareaccess.com"
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-          "img-src data: blob:; media-src blob:; connect-src 'self'; "
+          "font-src data:; img-src data: blob:; media-src blob:; connect-src 'self'; "
           "base-uri 'none'; form-action 'none'")
 
 
@@ -21,6 +21,11 @@ def build(out):
         if source.is_symlink() or not source.is_file():
             raise ValueError("Expected a regular file: " + name)
         content = source.read_text(encoding="utf-8")
+        if name == "app.css":
+            fonts = WEB / "fonts.css"
+            if fonts.is_symlink() or not fonts.is_file():
+                raise ValueError("Expected a regular font stylesheet")
+            content += fonts.read_text(encoding="utf-8")
         if name == "index.html":
             marker = '<meta charset="utf-8" />'
             if content.count(marker) != 1:

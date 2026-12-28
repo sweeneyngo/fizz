@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/pages.yml
       - deploy/pages*.py
+      - deploy/review_test.cjs
       - deploy/publish.py
       - internal/service/web/**
   push:
@@ -13,6 +14,7 @@ on:
     paths:
       - .github/workflows/pages.yml
       - deploy/pages*.py
+      - deploy/review_test.cjs
       - deploy/publish.py
       - internal/service/web/**
   workflow_dispatch:
@@ -39,6 +41,22 @@ jobs:
       - run: python3 deploy/pages_test.py
       - run: python3 deploy/pages.py build
       - run: node --check _site/app.js
+
+  review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 deploy/pages.py build
+      - run: npm install --ignore-scripts --no-save --no-audit playwright-core@1.56.1
+      - run: node deploy/review_test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-layouts
+          path: review-*.png
 
   deploy:
     needs: build

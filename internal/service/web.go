@@ -67,7 +67,7 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site string, hosted bool, owner *verifiedOwner) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -82,6 +82,14 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 		if e != nil {
 			http.NotFound(w, r)
 			return
+		}
+		if name == "app.css" {
+			fonts, err := uiFiles.ReadFile("web/fonts.css")
+			if err != nil {
+				http.Error(w, "Styles unavailable", http.StatusInternalServerError)
+				return
+			}
+			b = append(b, fonts...)
 		}
 		if owner != nil && name == "index.html" {
 			b = bytes.Replace(b, []byte("<html "), []byte("<html data-access "), 1)

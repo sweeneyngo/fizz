@@ -325,6 +325,10 @@ ${Array.from({ length: 29 }, (_, i) => `<path transform="translate(0 ${i * 5})" 
 </g></svg>`;
 const count = (rows) => new Set(rows.map((r) => r.Post)).size;
 let limit = 50;
+let listView = false;
+const pager = document.createElement("div");
+pager.className = "pager";
+$("board").prepend(pager);
 function render() {
   const rows = snap.History.Rows || [],
     queue = rows.filter((r) => snap.Queued[r.ID]),
@@ -346,8 +350,12 @@ function render() {
     "Current posts",
     "Import history",
   ][page];
+  const awaiting = queue.filter((r) => r.State === "review").length;
+  const summary = queue.length === 1
+    ? "One item left"
+    : queue.length ? `${queue.length} items to check` : "No items to review";
   $("intro").textContent = [
-    `${queue.length} item${queue.length === 1 ? "" : "s"} to check · ${queue.filter((r) => r.State === "review").length} awaiting a label`,
+    queue.length > 1 && awaiting ? `${summary} · ${awaiting} awaiting a label` : summary,
     `${count(current)} posts · ${count(current.filter((r) => r.CurrentSources.includes("likes")))} likes · ${count(current.filter((r) => r.CurrentSources.includes("bookmarks")))} bookmarks`,
     `${count(rows)} posts · ${rows.length} entries, including past likes and bookmarks`,
   ][page];
@@ -368,24 +376,63 @@ function render() {
       (!state ||
         (state === "inactive" ? !r.CurrentSources : r.State === state)),
   );
-  selected = list.slice(0, limit).find((r) => r.ID === selected?.ID) || list[0];
+  const filtered = Boolean(source || state);
+  const single = page === 0 && !listView && !filtered && list.length > 0;
+  const index = Math.max(0, list.findIndex((r) => r.ID === selected?.ID));
+  selected = list[index];
+  if (!single) limit = Math.max(limit, index + 1);
+  const shown = single ? [selected] : list.slice(0, limit);
+  $("board").classList.toggle("filtered", filtered);
+  $("board").classList.toggle("single", single);
+  $("board").classList.toggle("empty-board", !list.length);
+  pager.hidden = page !== 0 || !queue.length || (queue.length === 1 && single);
+  pager.innerHTML = pager.hidden ? "" : `
+    <button id="layout">${single ? icon("grid") + "List" : "Single view"}</button>
+    ${single ? `<div>
+      <button aria-label="Previous item" data-step="-1" ${index === 0 ? "disabled" : ""}>${icon("back")}</button>
+      <span aria-live="polite">${index + 1} / ${queue.length}</span>
+      <button aria-label="Next item" data-step="1" ${index === queue.length - 1 ? "disabled" : ""}>${icon("back")}</button>
+    </div>` : ""}`;
   $("rows").innerHTML =
-    list
-      .slice(0, limit)
+    shown
       .map(
         (r) =>
           `<button class="entry ${selected === r ? "selected" : ""}" aria-pressed="${selected === r}" data-id="${esc(r.ID)}"><span class="thumb">${print}${icon("lock")}</span><span><b>${esc(nameOf(r))}</b><span class="meta">${from(sources(r))} ${!r.CurrentSources ? " · Past" : ""}</span></span>${badge(r)}</button>`,
       )
       .join("") ||
-    `<div class="empty"><h3>${source || state ? "No matching items" : "Nothing here yet"}</h3><button class="text" data-page="${source || state ? page : 2}">${source || state ? "Clear filters" : "View history"}</button></div>`;
-  if (list.length > limit)
+    `<div class="empty">
+       ${!filtered && page === 0 ? seal : ""}
+       <h3>${filtered ? "No matching items" : page === 0 ? "All caught up" : "Nothing here yet"}</h3>
+       ${filtered ? `<button class="text" data-page="${page}">Clear filters</button>` : page !== 2 ? '<button class="text" data-page="2">View history</button>' : ""}
+     </div>`;
+  if (!single && list.length > limit)
     $("rows").insertAdjacentHTML(
       "beforeend",
       `<button class="text" id="more">Show more · ${list.length - limit} left</button>`,
     );
   if (!selected) $("board").classList.remove("open");
   detail(selected);
-  loadPhotos(list.slice(0, limit));
+  loadPhotos(shown);
+}
+const cardArt = {
+  SFW: `<circle cx="64" cy="21" r="11" fill="currentColor"/>
+    <path fill="currentColor" d="M5 53 32 19l19 22 12-9 22 21Z"/>
+    <path stroke="var(--stock)" d="m24 31 8-9 10 12-9-4-4 4Z" fill="var(--stock)"/>
+    <path d="M9 16h12M17 11h11M10 59h70M21 64h48"/>`,
+  NSFW: `<path d="M48 9a24 24 0 1 0 21 36A26 26 0 0 1 48 9Z" fill="currentColor"/>
+    <path d="M67 11v16m-8-8h16M14 26v10m-5-5h10m49 21v10m-5-5h10M29 8v7m-4-4h8"/>
+    <circle cx="56" cy="30" r="2" fill="currentColor"/>`,
+  Skip: `<path d="M16 28 82 7 62 56 44 40 33 49 34 35Z" fill="currentColor"/>
+    <path stroke="var(--stock)" d="m34 36 43-26-34 30-9 9Z" fill="var(--stock)"/>
+    <path stroke-dasharray="3 5" d="M5 56q21 16 20-1t-12-5q-4 20 26 5"/>`,
+};
+function decisionCard(label) {
+  const skip = label === "Skip";
+  return `<button class="decision-card" data-action="${skip ? "skip" : "resolve"}"
+    ${skip ? "" : `data-label="${label}"`} aria-label="${skip ? "Skip item" : "Import as " + label}">
+    <svg viewBox="0 0 90 72" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${cardArt[label]}</svg>
+    <span>${label}</span>
+  </button>`;
 }
 function operations(r) {
   if (!r.CurrentSources) return "";
@@ -393,9 +440,12 @@ function operations(r) {
     `<button class="${style}" data-action="${op}">${text}</button>`;
   if (r.State === "skipped") return action("reopen", "Reopen", "text");
   if (!snap.Queued[r.ID]) return "";
-  let buttons = "";
+  const canSkip = !r.Destination && r.State !== "attention";
   if (r.State === "review")
-    buttons = `<div class="choices">${["SFW", "NSFW"].map((l) => `<button data-action="resolve" data-label="${l}">Import as ${l} ${icon("arrow")}</button>`).join("")}</div>`;
+    return `<div class="decisions">
+      ${decisionCard("SFW")}${decisionCard("NSFW")}${canSkip ? decisionCard("Skip") : ""}
+    </div>`;
+  let buttons = "";
   if (r.State === "indexed") buttons = action("inspect", "Inspect link");
   if (["pending", "ready"].includes(r.State))
     buttons =
@@ -406,7 +456,7 @@ function operations(r) {
     (r.State === "attention" && r.Reason === "check-destination")
   )
     buttons = action("retry", "Review retry");
-  return `<div class="actions">${buttons}</div><div class="subactions">${!r.Destination && r.State !== "attention" ? action("skip", "Skip item", "text") : ""}</div>`;
+  return `<div class="actions">${buttons}</div><div class="subactions">${canSkip ? action("skip", "Skip item", "text") : ""}</div>`;
 }
 const photos = new Map();
 let previewURL;
@@ -488,7 +538,13 @@ function loadPhotos(list) {
     if (!ids.has(id)) continue;
     const item = photos.get(id);
     if (item?.url) paintPhoto(id, item.url);
-    else if (!item) visible.observe(el);
+    else if (!item) {
+      const target = $("board").classList.contains("single")
+        ? $("detail").querySelector(".hero")
+        : el;
+      target.dataset.id = id;
+      visible.observe(target);
+    }
   }
 }
 function showPreview(blob) {
@@ -519,24 +575,28 @@ function detail(r) {
     return;
   }
   const link = /^[0-9]+$/.test(r.Post)
-    ? `<a class="text" href="https://x.com/i/status/${r.Post}" target="_blank" rel="noopener noreferrer">Open on X ↗</a>`
+    ? `<a class="source-link" href="https://x.com/i/status/${r.Post}" target="_blank" rel="noopener noreferrer">Open on X ↗</a>`
     : "";
   const score =
     r.Risk != null ? "NSFW score " + (100 * r.Risk).toFixed(1) + "%" : "";
   $("detail").innerHTML =
     seal +
     `<button class="text close" id="back">${icon("back")} Back to list</button>
- <div class="hero">${print}${eligible(r) ? '<button class="reveal" data-action="preview">Preview</button>' : link}</div>
- <button hidden id="closePreview" class="text">Close preview</button>
+ <div class="media-frame"><div class="hero">${print}${eligible(r) ? '<button class="reveal" data-action="preview" aria-label="Preview" title="Preview"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 6 26 16 10 26Z" fill="currentColor"/></svg></button>' : ""}</div>
+ <button hidden id="closePreview" class="text">Close preview</button></div>
+ <div class="decision">
  <div class="spread"><h2>${esc(nameOf(r))}</h2><span class="meta">${from(r.CurrentSources || r.Sources)} ${badge(r)}</span></div>
+ ${link}
  ${operations(r)}
+ <details class="notes">
+ <summary aria-label="Details and activity" title="Details and activity">•••</summary>
  <details><summary>Details</summary>
  <p class="hint">${[r.Label && r.Label !== "review" ? r.Label : "", score, r.Destination, r.CurrentSources ? "" : "Past source"].filter(Boolean).map(esc).join(" · ")}</p>
  <p class="hint">${esc(r.Reason)}</p>
  <p class="hint">Fizz ID ${esc(r.ID)} · Attempts ${r.Attempts}<br>Last full check · ${date(snap.Refreshed)}</p>
  <p id="photoStatus" class="hint">${esc(photos.get(r.ID)?.error)}</p>
- ${link}</details>
- <details id="activity"><summary>Activity</summary><div id="events"></div></details>`;
+ </details>
+ <details id="activity"><summary>Activity</summary><div id="events"></div></details></details></div>`;
   $("activity").ontoggle = async (e) => {
     if (!e.target.open) return;
     const el = $("events");
@@ -653,10 +713,27 @@ document.addEventListener("click", (e) => {
   }
   if (d.page) {
     page = +d.page;
+    if (button.closest("#nav")) listView = false;
     history.replaceState(null, "", page === 3 ? "#usage" : location.pathname);
     if (page === 3) run(() => usage(usageMonth));
     source = state = "";
     reset();
+    return;
+  }
+  if (button.id === "layout" || d.step) {
+    if (d.step) {
+      const queue = snap.History.Rows.filter((r) => snap.Queued[r.ID]);
+      selected = queue[queue.indexOf(selected) + Number(d.step)];
+    } else {
+      listView = !listView;
+      source = state = "";
+      $("board").classList.remove("open");
+    }
+    render();
+    if (listView) $("rows").querySelector(".selected")?.scrollIntoView({block: "nearest"});
+    const next = d.step ? pager.querySelector(`[data-step="${d.step}"]:enabled`) : $("layout");
+    (next || pager.querySelector("[data-step]:enabled"))?.focus({preventScroll: true});
+    entrance($("detail"));
     return;
   }
   if (d.source) {
