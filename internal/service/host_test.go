@@ -92,3 +92,38 @@ func TestHostedOwner(t *testing.T) {
 		h.Close()
 	}
 }
+
+func TestSSHOwner(t *testing.T) {
+	path, key := testOwnerDB(t, t.TempDir())
+	const site = "http://127.0.0.1:18788"
+	for _, bad := range []string{"http://0.0.0.0:18788/fizz/", "http://localhost:18788/fizz/", site + ".invalid/fizz/", site + "/", site + "/fizz/?x", "http://127.0.0.1:18789/fizz/"} {
+		if h, e := OpenOwner(path, key, bad); e == nil {
+			h.Close()
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	h, e := OpenOwner(path, key, site+"/fizz/")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer h.Close()
+	for _, tc := range []struct {
+		host, origin string
+		want         int
+	}{
+		{"127.0.0.1:18788", site, 200},
+		{"localhost:18788", site, 404},
+		{"127.0.0.1:18788", "https://example.invalid", 403},
+		{"127.0.0.1:18788", "", 403},
+	} {
+		r := httptest.NewRequest("POST", site+"/fizz/api", strings.NewReader(`{"Op":"pair"}`))
+		r.Host = tc.host
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatalf("got %d want %d", w.Code, tc.want)
+		}
+	}
+}

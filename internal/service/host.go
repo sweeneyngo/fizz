@@ -12,14 +12,15 @@ import (
 
 // OwnerHost deliberately has no generic Server routes or background workers.
 type OwnerHost struct {
-	server       *Server
-	origin, base string
+	server             *Server
+	origin, base, host string
 }
 
 func OpenOwner(path, keyPath, publicURL string) (*OwnerHost, error) {
 	u, err := url.Parse(publicURL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" || u.ForceQuery || (u.Path != "" && u.Path != "/" && u.Path != "/fizz" && u.Path != "/fizz/") {
-		return nil, errors.New("expected HTTPS origin with optional /fizz prefix")
+	// Only the fixed SSH loopback endpoint can opt out of HTTPS.
+	if err != nil || (u.Scheme != "https" && publicURL != "http://127.0.0.1:18788/fizz/") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" || u.ForceQuery || (u.Path != "" && u.Path != "/" && u.Path != "/fizz" && u.Path != "/fizz/") {
+		return nil, errors.New("expected HTTPS origin or the exact SSH loopback URL")
 	}
 	info, e := os.Lstat(path)
 	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
@@ -49,13 +50,13 @@ func OpenOwner(path, keyPath, publicURL string) (*OwnerHost, error) {
 		s.Close()
 		return nil, e
 	}
-	return &OwnerHost{s, "https://" + u.Host, strings.TrimSuffix(u.Path, "/") + "/"}, nil
+	return &OwnerHost{server: s, origin: u.Scheme + "://" + u.Host, base: strings.TrimSuffix(u.Path, "/") + "/", host: u.Host}, nil
 }
 func (h *OwnerHost) Close() error { return h.server.Close() }
 
 func (h *OwnerHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	if "https://"+r.Host != h.origin || r.URL.RawPath != "" || r.URL.RawQuery != "" {
+	if r.Host != h.host || r.URL.RawPath != "" || r.URL.RawQuery != "" {
 		http.NotFound(w, r)
 		return
 	}
