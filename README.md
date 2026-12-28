@@ -23,6 +23,16 @@ Once the [Mac service](local/README.md) has an admin login and a connected X acc
 
 Review the attachment and rights before confirming any download. **Assess only** classifies locally. Import and manual labels can put an original in your Immich timeline. A retry can resume a transfer. Approvals expire after two minutes and work once.
 
+## X usage
+
+Open [Usage](http://127.0.0.1:18787/ui/#usage) directly to avoid loading thumbnails, or run `local/fizz admin x usage`. Add `--json` for structured data or `--month YYYY-MM` for a previous UTC month. These reports use local data only.
+
+Fizz groups new X reservations by feature and UTC day. A batch can include multiple posts, an empty page can still reserve budget, and failed reads still count. Earlier reservations appear under **Before tracking**. The amounts exclude hosting, storage and network costs.
+
+To compare, enter the Fizz app’s month-to-date USD spend from the [X Developer Console](https://console.x.com/) in Usage, or run `local/fizz admin x usage --month YYYY-MM --actual-usd AMOUNT --confirm`. Use the same UTC month. Leave it blank if Fizz’s spend cannot be isolated. A credit balance or top-up does not measure spend.
+
+The latest entry for each month is stored locally with the estimate at that moment. Updating the entry replaces the comparison for that month. It never changes the budget or bills the account. Actual spend is monthly, while the feature split is estimated.
+
 ## Quick start
 
 For a local review session on Linux or macOS, install Docker with Compose and run these commands from the checkout.

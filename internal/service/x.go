@@ -30,6 +30,7 @@ type authorization struct {
 	client               *contracts.X
 }
 type budget struct {
+	Usage         map[string]*usageMonth
 	Month         string
 	ReservedCents int
 }
@@ -40,9 +41,11 @@ var exhausted = errors.New("local monthly X request budget exhausted")
 
 func (b *budget) rollover(now time.Time) {
 	month := now.UTC().Format("2006-01")
+	b.initMonth()
 	if b.Month != month {
 		b.Month = month
 		b.ReservedCents = 0
+		b.initMonth()
 	}
 }
 
@@ -127,6 +130,8 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 		out.Live = &XReport{MonthlyLimit: r.monthly(), DailyLimit: r.daily(), Configured: id != "", Connected: r.Token.Access != "", Likes: len(r.IDs["likes"]), Bookmarks: len(r.IDs["bookmarks"]), MoreLikes: r.Next["likes"] != "", MoreBookmarks: r.Next["bookmarks"] != "", PagesToday: r.Pages, ReservedCents: r.Budget.ReservedCents, Updated: r.Updated}
 	}
 	switch c.Value {
+	case "usage":
+		return x.usage(tx, actor, &r, c)
 	case "schedule":
 		return x.configure(tx, actor, c, &r)
 	case "setup":
@@ -217,7 +222,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 			return out, exhausted
 		}
 		r.Pages += 2
-		r.Budget.ReservedCents += 52
+		r.Budget.reserve("Bookmark diagnostic", 52, time.Now())
 		api := x.client(tx, actor, id, &r)
 		ids, next, err := api.CheckBookmarks()
 		r.RetryAt = api.RetryAt
@@ -266,7 +271,7 @@ func (x *liveX) command(tx *sql.Tx, actor string, c Command) (Response, error) {
 			cursor = r.Next[source]
 		}
 		r.Pages++
-		r.Budget.ReservedCents += pageCents
+		r.Budget.reserve("Sync · "+source, pageCents, time.Now())
 		ids, next, e := api.Links(source, cursor)
 		if e != nil {
 			r.RetryAt = api.RetryAt

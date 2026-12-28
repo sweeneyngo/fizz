@@ -48,6 +48,8 @@ Personal Immich (Mac admin)
 Private X links
   x setup                       register public client ID locally
   x connect --confirm           confirm approved use and existing spend limits
+  x usage [--month YYYY-MM] [--json]   X estimates and reported spend
+  x usage --month YYYY-MM --actual-usd AMOUNT --confirm   record app spend locally
   x status | x disconnect       inspect or remove local grant
   x sync [--source likes|bookmarks]    read latest ten results per source
   x more --source likes|bookmarks      read the next ten
@@ -128,6 +130,10 @@ func parse(args []string) (c Command, j bool, e error) {
 	}
 	f := flag.NewFlagSet("fizz", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	if c.Op == "x" && c.Value == "usage" {
+		f.StringVar(&c.Month, "month", "", "")
+		f.StringVar(&c.ActualUSD, "actual-usd", "", "")
+	}
 	if c.Op == "x" || c.Op == "personal" && (c.Value == "x-reconcile" || c.Value == "x-long") {
 		f.IntVar(&c.BudgetCents, "budget-cents", 0, "")
 		f.IntVar(&c.DayLimit, "day-limit", 0, "")

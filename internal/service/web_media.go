@@ -57,7 +57,11 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, ow
 				ids = append(ids, r.Post)
 			}
 		}
-		posts, err := s.lookupWithLimits(&u, ids, nil, 1000, 500)
+		feature := "Previews"
+		if thumbnail {
+			feature = "Thumbnails"
+		}
+		posts, err := s.lookupWithLimits(&u, ids, nil, 1000, 500, feature)
 		if errors.Is(err, internal) || tx.Commit() != nil {
 			http.Error(w, "Could not save X usage.", 500)
 			return

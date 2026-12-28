@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-let page = 0,
+let page = location.hash === "#usage" ? 3 : 0,
   source = "",
   state = "",
   selected,
@@ -137,7 +137,7 @@ const entrance = (element) => {
 };
 document.body.dataset.font = $("type").value =
   localStorage.type === "book" ? "book" : "modern";
-$("nav").innerHTML = ["Queue", "Current", "History"]
+$("nav").innerHTML = ["Queue", "Current", "History", "Usage"]
   .map(
     (name, i) =>
       '<button data-page="' +
@@ -287,6 +287,7 @@ async function load() {
   $("app").hidden = $("nav").hidden = false;
   clearPhotos();
   render();
+  if (page === 3) await usage(usageMonth);
 }
 const print = `<svg class="print" aria-hidden="true" viewBox="0 0 440 240" preserveAspectRatio="xMidYMid slice">
 <circle cx="113" cy="82" r="42" fill="var(--accent)"/>
@@ -301,6 +302,15 @@ function render() {
     current = rows.filter((r) => r.CurrentSources);
   const all = [queue, current, rows][page];
   updateTabs(queue.length);
+  $("reviewTitle").hidden = $("board").hidden = page === 3;
+  $("usage").hidden = page !== 3;
+  if (page === 3) {
+    visible.disconnect();
+    endPreview();
+    $("detail").replaceChildren();
+    $("rows").replaceChildren();
+    return;
+  }
   updateSource();
   $("heading").textContent = [
     "Review queue",
@@ -614,6 +624,8 @@ document.addEventListener("click", (e) => {
   }
   if (d.page) {
     page = +d.page;
+    history.replaceState(null, "", page === 3 ? "#usage" : location.pathname);
+    if (page === 3) run(() => usage(usageMonth));
     source = state = "";
     reset();
     return;
@@ -639,6 +651,9 @@ document.addEventListener("click", (e) => {
     return run(() => prepare(d.action, d.label));
   }
   switch (button.id) {
+    case "recordCharge":
+      run(prepareCharge);
+      break;
     case "more":
       limit += 50;
       render();
@@ -716,3 +731,76 @@ run(async () => {
     throw e;
   }
 });
+
+let usageMonth = "",
+  usageRevision = "";
+const money = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 6,
+});
+const dollars = (cents) => money.format(cents / 100);
+function costTable(lines, title, total) {
+  return `<table><thead><tr><th>${title}</th><th>Count</th><th>Estimate</th></tr></thead>
+ <tbody>${lines
+   .map(
+     (
+       l,
+     ) => `<tr><th scope="row">${esc(l.Feature)}<span class="meter"><i style="width:${(100 * l.Cents) / Math.max(total, 1)}%"></i></span></th>
+ <td>${l.Reservations || "–"}</td><td>${dollars(l.Cents)}</td></tr>`,
+   )
+   .join("")}</tbody></table>`;
+}
+async function usage(month) {
+  const { report: u, revision } = await api("usage", { Month: month });
+  usageMonth = u.Month;
+  usageRevision = revision;
+  const a = u.Charge;
+  const features = u.Features || [];
+  const before = features.some((f) => !f.Reservations);
+  const delta = a ? a.Micros - a.EstimateCents * 10000 : 0;
+  $("usage").innerHTML = `
+ <div class="spread title"><div><h1>Usage</h1><p class="muted">X API · Monthly figures in USD</p></div>
+ <select id="period" aria-label="Usage month">${u.Months.map((m) => `<option ${m === u.Month ? "selected" : ""} value="${m}">${m} UTC</option>`).join("")}</select></div>
+ <div class="board">
+ <section class="ledger">
+ <h3>Local estimate</h3><strong class="amount">${dollars(u.ReservedCents)}</strong>
+ ${features.length ? costTable(features, "Feature", u.ReservedCents) : '<p class="hint">No reservations for this month.</p>'}
+ <p class="hint">Each count is one reservation, which can cover several posts. Failed reads still count toward the local limit.</p>
+ ${before ? '<p class="hint">Before tracking includes earlier reservations with no feature or date recorded.</p>' : ""}
+ ${u.Days?.length ? `<details><summary>Daily breakdown · UTC</summary>${costTable(u.Days, "Date", u.ReservedCents)}</details>` : ""}
+ </section>
+ <section class="panel statement">
+ <h3>Actual X spend</h3>
+ ${
+   a
+     ? `<strong class="amount">${money.format(a.Micros / 1e6)}</strong>
+ <p class="hint">Entered ${date(a.Recorded)} · Estimate then ${dollars(a.EstimateCents)}</p>
+ <p class="difference">${delta === 0 ? "Matched the estimate" : money.format(Math.abs(delta) / 1e6) + (delta < 0 ? " below" : " above") + " the estimate"}</p>`
+     : "<h2>No spend entered</h2>"
+ }
+ <div class="rule"></div>
+ <label for="spend">${a ? "Update" : "Record"} app spend · ${u.Month} UTC</label>
+ <p class="hint">Use the Fizz app’s total for this month from the <a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X Developer Console ↗</a>. Exclude credit purchases and other apps.</p>
+ <div class="actions"><input id="spend" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button id="recordCharge" class="primary">Review total</button></div>
+ <p class="hint">Saved locally. This never changes X billing.</p>
+ </section></div>`;
+  $("period").onchange = (e) => run(() => usage(e.target.value));
+  entrance($("usage"));
+}
+async function prepareCharge() {
+  const ActualUSD = $("spend").value.trim();
+  const { ticket: id } = await api("prepare", {
+    Action: "usage",
+    Month: usageMonth,
+    ActualUSD,
+    Revision: usageRevision,
+  });
+  ticket = id;
+  $("prompt").textContent = "Save X spend?";
+  $("explain").textContent =
+    `Record ${money.format(Number(ActualUSD))} for ${usageMonth} UTC and compare it with the local estimate now. This replaces any previous entry for that month. No X requests or payments.`;
+  $("yes").textContent = "Save locally";
+  $("dialog").showModal();
+  $("cancel").focus();
+}
