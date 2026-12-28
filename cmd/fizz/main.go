@@ -119,10 +119,13 @@ func parse(args []string) (c Command, j bool, e error) {
 	}
 	f := flag.NewFlagSet("fizz", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
-	if c.Op == "x" {
-		f.BoolVar(&c.Restart, "restart", false, "")
+	if c.Op == "x" || c.Op == "personal" && (c.Value == "x-reconcile" || c.Value == "x-long") {
 		f.IntVar(&c.BudgetCents, "budget-cents", 0, "")
 		f.IntVar(&c.DayLimit, "day-limit", 0, "")
+	}
+	if c.Op == "x" {
+		f.BoolVar(&c.Restart, "restart", false, "")
+
 		f.IntVar(&c.PageSize, "page-size", 0, "")
 		f.IntVar(&c.Page, "page", 0, "")
 	}

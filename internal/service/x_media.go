@@ -219,7 +219,10 @@ func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalReco
 	}
 	var err error
 	if c.Value == "x-reconcile" || c.Value == "x-long" {
-		err = s.reconcileX(u, out, ledger, p, api, c.Value == "x-long")
+		if e := requestLimits(&c); e != nil {
+			return e
+		}
+		err = s.reconcileX(u, out, ledger, p, api, c)
 	} else {
 		candidate, ok := s.x.candidates[c.ID]
 		if !ok || time.Now().After(candidate.until) {
@@ -414,7 +417,8 @@ func sourceState(v *xCopy, p contracts.XPost) string {
 	return "changed"
 }
 
-func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *contracts.Personal, api *contracts.Client, long bool) error {
+func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *contracts.Personal, api *contracts.Client, c Command) error {
+	long := c.Value == "x-long"
 	if len(ledger) == 0 && !long {
 		out.Message = "No tracked copies."
 		return nil
@@ -446,7 +450,7 @@ func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *con
 		ids = nil
 		s.x.candidates = map[string]mediaCandidate{}
 	}
-	posts, err := s.mediaLookup(u, ids, filter)
+	posts, err := s.lookupWithLimits(u, ids, filter, c.BudgetCents, c.DayLimit)
 	if err != nil {
 		return err
 	}

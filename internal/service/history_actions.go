@@ -43,14 +43,8 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 	if !c.Confirm {
 		return errors.New("use --confirm for this action")
 	}
-	if c.BudgetCents == 0 {
-		c.BudgetCents = maxCents
-	}
-	if c.DayLimit == 0 {
-		c.DayLimit = pageLimit
-	}
-	if c.BudgetCents < 1 || c.BudgetCents > 1000 || c.DayLimit < 1 || c.DayLimit > 50 {
-		return errors.New("invalid per-request budget or daily cap")
+	if e := requestLimits(&c); e != nil {
+		return e
 	}
 	row := h.find(c.ID)
 	if c.Value == "skip" || c.Value == "reopen" {
@@ -110,7 +104,9 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			return errors.New("choose a pending or ready entry")
 		}
 	case "retry":
-		if row.State != "failed" {
+		v := ledger[row.Post+"/"+row.Key]
+		retryTag := row.State == "attention" && v != nil && !v.Verified && v.Status == "check-destination"
+		if row.State != "failed" && !retryTag {
 			return errors.New("choose a failed entry")
 		}
 	case "resolve":
@@ -304,5 +300,18 @@ func (x *liveX) backfill(u *Account, c Command, r *xRecord, h *historyIndex, out
 		}
 	}
 	out.Message = fmt.Sprintf("%s  received=%d more=%t requests=%d reserved-cents=%d", c.Source, len(ids), next != "" || c.Source == "folders" && (len(h.Folders) > 0 || h.Next["folders"] != ""), r.Pages, r.Budget.ReservedCents)
+	return nil
+}
+
+func requestLimits(c *Command) error {
+	if c.BudgetCents == 0 {
+		c.BudgetCents = maxCents
+	}
+	if c.DayLimit == 0 {
+		c.DayLimit = pageLimit
+	}
+	if c.BudgetCents < 1 || c.BudgetCents > 1000 || c.DayLimit < 1 || c.DayLimit > 50 {
+		return errors.New("invalid per-request budget or daily cap")
+	}
 	return nil
 }

@@ -194,7 +194,9 @@ func TestLibraryApproval(t *testing.T) {
 	}
 	run := func(c Command, ok bool) Response {
 		t.Helper()
-		c.Op = "x"
+		if c.Op == "" {
+			c.Op = "x"
+		}
 		tx, _ := s.db.Begin()
 		out, e := s.execute(tx, "admin", c)
 		if tx.Commit() != nil || (e == nil) != ok {
@@ -216,6 +218,7 @@ func TestLibraryApproval(t *testing.T) {
 	if uploads != 1 || tagged {
 		t.Fatal("expected tag failure")
 	}
+	run(Command{Op: "personal", Value: "x-reconcile", Confirm: true}, true)
 	fail = false
 	run(Command{Value: "retry", ID: id, Confirm: true}, true)
 	run(Command{Value: "retry", ID: id, Confirm: true}, false)
@@ -223,6 +226,21 @@ func TestLibraryApproval(t *testing.T) {
 	if uploads != 1 || !tagged || row.State != "imported" || row.Destination != "library" || row.Attempts != 3 || len(row.Events) < 4 {
 		t.Fatal(row)
 	}
+	tx, _ = s.db.Begin()
+	if s.x.read(tx, "admin", &r) != nil {
+		t.Fatal("read")
+	}
+	r.Budget.ReservedCents = 120
+	r.Pages = 11
+	if s.x.write(tx, "admin", r) != nil || tx.Commit() != nil {
+		t.Fatal("save")
+	}
+	check := Command{Op: "personal", Value: "x-reconcile", Confirm: true}
+	run(check, false)
+	check.BudgetCents = 200
+	check.DayLimit = 20
+	run(check, true)
+
 }
 
 func TestEmptyRefreshAndFolders(t *testing.T) {
