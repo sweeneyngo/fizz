@@ -44,7 +44,11 @@ func TestLocalWorker(t *testing.T) {
 	if dir == "" {
 		t.Skip("model not installed")
 	}
-	w, e := Open(dir)
+	alias := filepath.Join(t.TempDir(), "linked-model")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	w, e := Open(alias)
 	if e != nil {
 		t.Fatal(e)
 	}

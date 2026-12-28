@@ -41,8 +41,14 @@ func (w *Worker) Version() string {
 
 func Open(dir string) (*Worker, error) {
 	w := new(Worker)
+	// Node resolves its entry point before enforcing the read allowlist.
+	// Use the same path on both sides, including macOS /var -> /private/var.
+	dir, e := filepath.EvalSymlinks(dir)
+	if e != nil || !filepath.IsAbs(dir) {
+		return w, unavailable
+	}
 	node, e := os.ReadFile(filepath.Join(dir, "node.path"))
-	if e != nil || !filepath.IsAbs(string(node)) || !filepath.IsAbs(dir) {
+	if e != nil || !filepath.IsAbs(string(node)) {
 		return w, unavailable
 	}
 	cmd := exec.Command(string(node), "--permission", "--allow-fs-read="+dir, filepath.Join(dir, "worker.cjs"))

@@ -4,6 +4,12 @@
 
 **Private Mac pilot** Only explicit owner commands can inspect live attachments and send individually authorized media directly to the owner's library or to a private test album. See [the CLI instructions](local/README.md#private-x-media). Tests use mock X and Immich transports. Shared X transfers, unattended retention, automatic deletion and claims about classifier accuracy remain outside this pilot. Provider access alone cannot confirm a particular use case.
 
+## Local integration and recovery
+
+The [Mac recovery drill](local/README.md#clean-fizz-recovery-drill) passed with local Immich 4.0.1. Two fixture owners shared Artwork. Generated PNG, GIF and silent MP4 assets passed ownership, native label, membership, preview and video playback checks. Injected tag and second-attachment readback failures recovered without another upload. The CLI restored saved decisions and rejected revoked access, rotated sessions and an incorrect backup key.
+
+The source was generated. Live X accounts, personal libraries, a fresh Immich installation and disaster recovery of the Immich volumes are outside this test.
+
 ## X
 
 [Authentication mapping](https://docs.x.com/fundamentals/authentication/guides/v2-authentication-mapping) and [user tokens](https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token) describe authorization code with PKCE. Bind /2/users/me to the intended owner. Use tweet.read, users.read, like.read and bookmark.read as needed, offline.access for refresh, and no write scopes. The live adapter has no removal operation. GET /2/users/{id}/liked_tweets and /bookmarks use pagination_token and meta.next_token. DELETE /2/users/{id}/likes/{post} and /bookmarks/{post} require an explicit negative membership acknowledgment. Do not reconcile missing entries after a partial scan.
