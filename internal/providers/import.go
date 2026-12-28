@@ -1,0 +1,144 @@
+package providers
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	_ "image/jpeg"
+	"math/bits"
+	"os/exec"
+	"runtime"
+	"time"
+
+	. "github.com/sweeneyngo/fizz/internal/domain"
+)
+
+var badMedia = errors.New("expected a complete JPEG, PNG, GIF or MP4 up to 16 MiB")
+
+// Compare a coarse horizontal gradient and mean RGB. This only suggests a
+// review candidate. Only the full content checksum can suppress an import.
+func fingerprint(im image.Image) *ImportInfo {
+	b := im.Bounds()
+	v := new(ImportInfo)
+	for y := 0; y < 8; y++ {
+		var prev int
+		for x := 0; x < 9; x++ {
+			var rgb [3]int
+			for yy := 0; yy < 8; yy++ {
+				for xx := 0; xx < 8; xx++ {
+					p := color.NRGBAModel.Convert(im.At(b.Min.X+(16*x+2*xx+1)*b.Dx()/144, b.Min.Y+(16*y+2*yy+1)*b.Dy()/128)).(color.NRGBA)
+					rgb[0] += int(p.R)
+					rgb[1] += int(p.G)
+					rgb[2] += int(p.B)
+				}
+			}
+			for n := range rgb {
+				rgb[n] /= 64
+				v.Color[n] += rgb[n]
+			}
+			l := 3*rgb[0] + 6*rgb[1] + rgb[2]
+			if x > 0 && l > prev+20 {
+				v.Fingerprint |= 1 << uint(y*8+x-1)
+			}
+			prev = l
+		}
+	}
+	for i := range v.Color {
+		v.Color[i] /= 72
+	}
+	return v
+}
+func Similarity(a, b *ImportInfo) int {
+	for n, v := range a.Color {
+		if d := v - b.Color[n]; d > 24 || d < -24 {
+			return 65
+		}
+	}
+	return bits.OnesCount64(a.Fingerprint ^ b.Fingerprint)
+}
+
+// Decode only the named demuxer from stdin. Bound the decoder's time, frame
+// count and output size. Never classify a partial sequence as safe.
+func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
+	f := Attachment{ID: "1", Result: Result{Label: Review, Model: c.Version()}}
+	if len(data) < 12 || len(data) > MaxImport {
+		return f, nil, badMedia
+	}
+	format := ""
+	switch {
+	case string(data[4:8]) == "ftyp":
+		f.MIME = "video/mp4"
+		format = "mov"
+	default:
+		cfg, kind, e := image.DecodeConfig(bytes.NewReader(data))
+		if e != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width*cfg.Height > 24000000 {
+			return f, nil, badMedia
+		}
+		f.MIME = "image/" + kind
+		switch kind {
+		case "jpeg", "png":
+			im, _, e := image.Decode(bytes.NewReader(data))
+			if e != nil {
+				return f, nil, badMedia
+			}
+			v := fingerprint(im)
+			if cfg.Width > 1024 || cfg.Height > 1024 {
+				small := image.NewNRGBA(image.Rect(0, 0, 448, 448))
+				for y := 0; y < 448; y++ {
+					for x := 0; x < 448; x++ {
+						small.Set(x, y, im.At(x*cfg.Width/448, y*cfg.Height/448))
+					}
+				}
+				im = small
+			}
+			if r, e := c.Predict(im); e == nil && r.Model == f.Model && r.Risk != nil {
+				f.Result = r
+			}
+			return f, v, nil
+		case "gif":
+			format = "gif"
+		default:
+			return f, nil, badMedia
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	const size = 224 * 224 * 4
+	bin := "ffmpeg"
+	if runtime.GOOS == "darwin" {
+		if _, err := exec.LookPath(bin); err != nil {
+			bin = "/opt/homebrew/bin/ffmpeg"
+		}
+	}
+	cmd := exec.CommandContext(ctx, bin, "-nostdin", "-v", "error", "-xerror", "-max_alloc", "67108864", "-protocol_whitelist", "pipe", "-threads", "1", "-f", format, "-i", "pipe:0", "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", "scale=224:224", "-fps_mode", "passthrough", "-frames:v", "33", "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1")
+	cmd.Env = []string{"LC_ALL=C"}
+	cmd.Stdin = bytes.NewReader(data)
+	raw, e := cmd.Output()
+	if errors.Is(e, exec.ErrNotFound) {
+		return f, nil, errors.New("install ffmpeg to import animations and clips")
+	}
+	if e != nil || len(raw) == 0 || len(raw)%size != 0 {
+		return f, nil, badMedia
+	}
+	im := &image.RGBA{Pix: raw[:size], Stride: 896, Rect: image.Rect(0, 0, 224, 224)}
+	v := fingerprint(im)
+	if len(raw) > 32*size {
+		return f, v, nil
+	}
+	var best Result
+	for len(raw) > 0 {
+		im.Pix = raw[:size]
+		raw = raw[size:]
+		r, e := c.Predict(im)
+		if e != nil || r.Model != f.Model || r.Risk == nil || ctx.Err() != nil {
+			return f, v, nil
+		}
+		if best.Risk == nil || *r.Risk > *best.Risk {
+			best = r
+		}
+	}
+	f.Result = best
+	return f, v, nil
+}

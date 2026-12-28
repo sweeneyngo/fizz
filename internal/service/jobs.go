@@ -1,6 +1,7 @@
 package service
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	. "github.com/sweeneyngo/fizz/internal/domain"
@@ -18,6 +19,7 @@ func (u *Account) destination() providers.Destination {
 }
 
 type Account struct {
+	tx     *sql.Tx
 	active string
 	remote *localimmich.Destination
 	Hashes map[string]string
@@ -124,7 +126,7 @@ func current(src providers.Source, i *Item) bool {
 }
 func (u *Account) reconcile() {
 	for _, i := range u.Queue {
-		if i.State == Unavailable || current(&u.Feed, i) {
+		if i.Import != nil || i.State == Unavailable || current(&u.Feed, i) {
 			continue
 		}
 		i.Move(Unavailable)
@@ -206,7 +208,7 @@ func transferFile(d providers.Destination, u *Account, f *Attachment, data []byt
 	return nil
 }
 func (u *Account) eligible(i *Item) error {
-	if u.Paused || !u.X || !u.Immich || u.Album != providers.Album || i.Owner != u.User || len(i.Sources) == 0 || !current(&u.Feed, i) {
+	if i.Import != nil || u.Paused || !u.X || !u.Immich || u.Album != providers.Album || i.Owner != u.User || len(i.Sources) == 0 || !current(&u.Feed, i) {
 		return errors.New("check connections, membership and album consent")
 	}
 	for s := range i.Sources {

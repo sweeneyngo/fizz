@@ -25,7 +25,10 @@ const (
 
 func (l Label) Confirmed() bool { return l == Safe || l == Sensitive }
 
+const MaxImport = 16 << 20
+
 type Result struct {
+	Risk       *float64 `json:",omitempty"`
 	Label      Label
 	Confidence float64
 	Model      string
@@ -44,7 +47,16 @@ func (a Attachment) Effective() Label {
 	return a.Label
 }
 
+type ImportInfo struct {
+	Fingerprint uint64
+	Color       [3]int
+	Similar     string
+	Queued      bool
+	Next        time.Time
+	Retries     int
+}
 type Item struct {
+	Import                        *ImportInfo `json:",omitempty"`
 	ID, Owner, URL, Author, Actor string
 	Date                          time.Time
 	Sources                       map[string]bool
@@ -110,6 +122,7 @@ func (i *Item) Move(to State) bool {
 }
 
 type Command struct {
+	Media                                                   []byte `json:"-"`
 	Op, User, ID, Source, Album, Status, Since, File, Value string
 	All, DryRun, Confirm, Enabled, Disabled                 bool
 }
@@ -120,6 +133,7 @@ type Response struct {
 	Status          []Status
 }
 type Status struct {
+	SafeMax, SensitiveMin                                      int
 	Classifier                                                 string
 	Destination                                                string
 	User                                                       string

@@ -20,7 +20,17 @@ import (
 	"time"
 )
 
-const usage = `Fizz | generated media and private X links
+const usage = `Fizz | private media review
+  import FILE... [--json]       stage JPEG, PNG, GIF or MP4 (16 MiB each)
+  list --source manual          show ID | rescore ID
+  thresholds 5 90               set manual SFW ceiling and NSFW floor (%)
+  label ID SFW|NSFW|reset       override or restore model decision
+  queue ID --album Artwork --confirm    share original in background
+  approve ID --album Artwork --confirm  share original now
+  jobs [--watch]                cancel ID | dismiss ID
+  immich-check                  verify local test album (read-only)
+  probe https://HOST            check personal Immich (hidden API key)
+Private X links
   x setup                       register public client ID locally
   x connect --confirm           confirm approved use and existing spend limits
   x status | x disconnect       inspect or remove local grant
@@ -55,7 +65,7 @@ func parse(args []string) (c Command, j bool, e error) {
 		return v
 	}
 	switch c.Op {
-	case "label":
+	case "label", "thresholds":
 		c.ID = take()
 		c.Value = take()
 	case "simulate":
@@ -63,7 +73,7 @@ func parse(args []string) (c Command, j bool, e error) {
 		c.ID = take()
 	case "config", "connect", "disconnect", "x":
 		c.Value = take()
-	case "approve", "dismiss", "show", "retry":
+	case "queue", "cancel", "rescore", "approve", "dismiss", "show", "retry":
 		c.ID = take()
 	}
 	f := flag.NewFlagSet("fizz", flag.ContinueOnError)
@@ -84,10 +94,22 @@ func run(args []string) error {
 		fmt.Println(usage)
 		return nil
 	}
+	if args[0] == "probe" {
+		return probe(args[1:])
+	}
+	if args[0] == "import" {
+		return batch(args[1:])
+	}
+	if len(args) == 2 && args[0] == "jobs" && args[1] == "--watch" {
+		return watch()
+	}
 	c, j, e := parse(args)
 	if e != nil {
 		return e
 	}
+	return request(c, j, nil, nil)
+}
+func request(c Command, j bool, media []byte, observe func([]*Item)) error {
 	base := os.Getenv("FIZZ_URL")
 	if base == "" {
 		base = "http://127.0.0.1:8787"
@@ -130,6 +152,10 @@ func run(args []string) error {
 		return errors.New("invalid login")
 	}
 	body, _ := json.Marshal(c)
+	if media != nil {
+		body = media
+		endpoint = "/import"
+	}
 	req, e := http.NewRequest("POST", base+endpoint, bytes.NewReader(body))
 	if e != nil {
 		return errors.New("invalid address")
@@ -141,7 +167,7 @@ func run(args []string) error {
 		return errors.New("cannot contact Fizz")
 	}
 	defer res.Body.Close()
-	b, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	b, e := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if e != nil {
 		return errors.New("response failed")
 	}
@@ -180,6 +206,14 @@ func run(args []string) error {
 		fmt.Println("Authorize read-only access in the browser, then run x status and x sync.")
 		return nil
 	}
+	if observe != nil {
+		observe(out.Items)
+		return nil
+	}
+	if c.Op == "jobs" && !j {
+		report(out.Items)
+		return nil
+	}
 	if j {
 		return json.NewEncoder(os.Stdout).Encode(out)
 	}
@@ -197,6 +231,7 @@ func run(args []string) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	defer w.Flush()
 	for _, s := range out.Status {
+		fmt.Fprintf(w, "Manual thresholds  SFW ≤%d%%  NSFW ≥%d%%\n", s.SafeMax, s.SensitiveMin)
 		fmt.Fprintf(w, "%s\tdestination=%s classifier=%s fixture-feed=%t immich=%t paused=%t album=%s cleanup=%t delegate=%t refresh=%t poll=%t likes=%t bookmarks=%t\tassets=%d uploads=%d classified=%d removed=%d\n", s.User, s.Destination, s.Classifier, s.X, s.Immich, s.Paused, s.Album, s.Cleanup, s.Delegate, s.Refresh, s.Poll, s.Sources["likes"], s.Sources["bookmarks"], s.Assets, s.Uploads, s.Inferences, s.Removals)
 	}
 	if len(out.Items) > 0 {
@@ -204,12 +239,25 @@ func run(args []string) error {
 	}
 	for _, i := range out.Items {
 		var sources []string
-		for _, s := range []string{"likes", "bookmarks"} {
+		for _, s := range []string{"likes", "bookmarks", "manual"} {
 			if i.Sources[s] {
 				sources = append(sources, s)
 			}
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\n", i.Owner, i.ID, i.State, strings.Join(sources, ","), len(i.Files))
+		if v := i.Import; v != nil {
+			f := i.Files[0]
+			fmt.Fprintf(w, "  %s  %s  queued=%t", f.MIME, f.Effective(), v.Queued)
+			if f.Risk != nil {
+				fmt.Fprintf(w, "  NSFW score %.2f%%", *f.Risk*100)
+			} else {
+				fmt.Fprint(w, "  score unavailable")
+			}
+			if v.Similar != "" {
+				fmt.Fprint(w, "  similar to ", v.Similar)
+			}
+			fmt.Fprintln(w)
+		}
 		if c.Op == "show" || c.Op == "label" {
 			fmt.Fprintln(w, i.Author, i.Date.Format(time.DateOnly), i.URL)
 			if i.Error != "" {

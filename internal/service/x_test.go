@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -229,5 +230,75 @@ func TestPrivateX(t *testing.T) {
 	cmd(admin, "approved", 400)
 	if cmd(admin, "status", 200).Live.Connected || len(cmd(admin, "list", 200).Items) > 0 {
 		t.Fatal("disconnect")
+	}
+}
+
+// A long saved window, expired credentials and a lost page response must
+// survive reopening the database without skipping, replacing or duplicating IDs.
+func TestLongXWindow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "long.db")
+	calls := 0
+	outage := true
+	transport := xTransport(func(r *http.Request) (int, string) {
+		calls++
+		switch r.URL.Path {
+		case "/2/oauth2/token":
+			if r.FormValue("grant_type") != "refresh_token" {
+				t.Fatal("expected refresh")
+			}
+			return 200, `{"access_token":"rotated","refresh_token":"new","expires_in":7200,"scope":"like.read offline.access users.read bookmark.read tweet.read"}`
+		case "/2/users/me":
+			return 200, `{"data":{"id":"42"}}`
+		case "/2/users/42/liked_tweets":
+			if r.URL.Query().Get("pagination_token") != "cursor" || r.Header.Get("Authorization") != "Bearer rotated" {
+				t.Fatal("lost cursor or grant")
+			}
+			if outage {
+				return 503, ""
+			}
+			return 200, `{"data":[{"id":"10000"},{"id":"10001"}],"meta":{}}`
+		}
+		t.Fatal("unexpected route")
+		return 500, ""
+	})
+	for pass := 0; pass < 2; pass++ {
+		s, e := Open(path, false)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if s.EnableX(make([]byte, 32)) != nil {
+			t.Fatal("vault")
+		}
+		s.x.transport = transport
+		if pass == 0 {
+			if s.Invite("admin", new(bytes.Buffer)) != nil {
+				t.Fatal("invite")
+			}
+			tx, _ := s.db.Begin()
+			ids := make([]string, 10000)
+			for n := range ids {
+				ids[n] = strconv.Itoa(n + 1)
+			}
+			r := xRecord{Owner: "42", Token: contracts.Tokens{Access: "old", Refresh: "initial"}, IDs: map[string][]string{"likes": ids}, Next: map[string]string{"likes": "cursor"}}
+			if s.x.write(tx, "admin", r) != nil || s.x.write(tx, "client", "test-client") != nil || tx.Commit() != nil {
+				t.Fatal("seed")
+			}
+		}
+		tx, e := s.db.Begin()
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, e = s.x.command(tx, "admin", Command{Op: "x", User: "admin", Value: "more", Source: "likes"})
+		if (e != nil) != outage || tx.Commit() != nil {
+			t.Fatal(e)
+		}
+		tx, _ = s.db.Begin()
+		out, e := s.x.command(tx, "admin", Command{Op: "x", User: "admin", Value: "list"})
+		if e != nil || len(out.Items) != 10000+pass || out.Live.MoreLikes != outage || calls != 3+pass {
+			t.Fatal("window or refresh mismatch", e, len(out.Items), calls)
+		}
+		tx.Rollback()
+		s.Close()
+		outage = false
 	}
 }
