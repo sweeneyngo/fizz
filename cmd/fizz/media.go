@@ -40,6 +40,13 @@ func batch(paths []string) error {
 	return nil
 }
 func sendFile(path string, j bool) error {
+	if path == "-" {
+		data, e := io.ReadAll(io.LimitReader(os.Stdin, MaxImport+1))
+		if e != nil || len(data) == 0 || len(data) > MaxImport {
+			return errors.New("expected 1 byte to 16 MiB on stdin")
+		}
+		return request(Command{Op: "import"}, j, data, nil)
+	}
 	info, e := os.Lstat(path)
 	if e != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > MaxImport {
 		return errors.New("choose a regular file up to 16 MiB")

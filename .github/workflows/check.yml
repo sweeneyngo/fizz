@@ -19,8 +19,17 @@ jobs:
       - run: GOOS=windows GOARCH=amd64 go build -o bin/fizz.exe ./cmd/fizz
       - run: GOOS=darwin GOARCH=arm64 go build -o bin/fizz-mac ./cmd/fizz
       - run: |
-          docker compose up --build --wait --wait-timeout 90
+          printf 'y\ny\n' | ./setup
+          ./setup admin status | grep 'mobilenet-v2-mid/t1 '
+          ./setup member status | grep 'member'
+          docker compose -p fizzreview exec -T fizz ffmpeg -v error -f lavfi -i color=green:s=64x64 -frames:v 1 -threads 1 -f image2pipe -c:v png pipe:1 > /tmp/green.png
+          ./setup admin import /tmp/green.png | grep 'NSFW score'
+          ./setup admin import /tmp/green.png --json | python3 -c 'import json,sys; assert json.load(sys.stdin)["Message"].startswith("Exact duplicate")'
+          ./setup member list --source manual | grep 'No matches'
+          export COMPOSE_PROJECT_NAME=fizzreview
           docker compose restart
-          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8787/healthz
+          ./setup start
+          curl --fail http://127.0.0.1:8787/healthz
+          ./setup admin list --source manual | grep 'image/png'
       - if: always()
-        run: docker compose down
+        run: docker compose -p fizzreview down

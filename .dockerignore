@@ -3,3 +3,6 @@
 !internal
 !go.mod
 !go.sum
+!local/model/package*.json
+!local/model/*.cjs
+!local/model/tfjs.LICENSE
