@@ -1,5 +1,5 @@
 #!/bin/sh
-# Personal Mac only. No machine-wide service or auto-start at login.
+# Personal Mac only. Optional per-user login agent for the loopback server only.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -10,6 +10,36 @@ compose() {
  DOCKER_CONTEXT=colima-fizz docker-compose --env-file "$state/.env" -f local/immich.yaml "$@"
 }
 case "${1:-}" in
+ login-on|login-off|login-status)
+ agent="$HOME/Library/LaunchAgents/local.fizz.test.plist"
+ if [ "$1" = login-status ]; then
+  if [ -f "$agent" ]; then echo "Login enabled"; else echo "Login disabled"; fi
+  exit
+ fi
+ python3 - "$state" "$agent" "$1" <<'PYLOGIN'
+import pathlib, plistlib, sys
+root, path, mode=sys.argv[1:]
+agent=pathlib.Path(path)
+config=plistlib.loads((pathlib.Path(root)/'server.plist').read_bytes())
+args=[root+'/fizz-server','--db',root+'/local.db','--listen','127.0.0.1:18787','--local-immich',root,'--key',root+'/server.key']
+if config.get('Label')!='local.fizz.test' or config.get('ProgramArguments')!=args or 'Program' in config:
+    sys.exit('Run local/stack install first')
+config.update(RunAtLoad=True,KeepAlive={'SuccessfulExit':False},ThrottleInterval=30)
+if agent.is_symlink() or (agent.exists() and plistlib.loads(agent.read_bytes())!=config):
+    sys.exit('Unexpected login agent. Check before replacing.')
+if mode=='login-on':
+    agent.parent.mkdir(exist_ok=True)
+    if not agent.exists():
+        with agent.open('xb') as f:
+            plistlib.dump(config,f)
+else:
+    agent.unlink(missing_ok=True)
+PYLOGIN
+ if [ "$1" = login-off ]; then echo "Login disabled. Current server left running."; exit; fi
+ if launchctl print "$service" >/dev/null 2>&1; then launchctl bootout "$service"; fi
+ launchctl bootstrap "$domain" "$agent"
+ curl -fsS --retry-connrefused --retry 5 http://127.0.0.1:18787/healthz
+ exit;;
  install)
  mkdir -p "$state"
  go build -o "$state/" ./cmd/...
@@ -38,7 +68,7 @@ PY
  compose ps
  curl -fsS http://127.0.0.1:18787/healthz
  exec "$state/fizz-local" --dir "$state" --key "$state/server.key" --inspect;;
- *) echo "Usage: local/stack install|start|status|stop" >&2; exit 2;;
+ *) echo "Usage: local/stack install|start|status|stop|login-on|login-off|login-status" >&2; exit 2;;
 esac
 test -x "$state/fizz-server" || { echo "Run local/stack install first"; exit 1; }
 if ! colima status fizz >/dev/null 2>&1; then

@@ -145,6 +145,7 @@ type HistoryRow struct {
 	Events                                                   []HistoryEvent `json:",omitempty"`
 }
 type HistoryReport struct {
+	Position                         int
 	Posts, Likes, Bookmarks, Matches int
 	Counts                           map[string]int
 	More                             map[string]bool
@@ -169,6 +170,7 @@ type Status struct {
 }
 
 type XReport struct {
+	MonthlyLimit, DailyLimit                        int
 	Configured, Connected, MoreLikes, MoreBookmarks bool
 	Likes, Bookmarks, PagesToday, ReservedCents     int
 	Updated                                         time.Time

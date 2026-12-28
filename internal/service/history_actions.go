@@ -37,16 +37,19 @@ func (s *Server) historyCommand(u *Account, c Command, out *Response) error {
 }
 func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord, h *historyIndex, ledger copyLedger) error {
 	switch c.Value {
-	case "history", "detail", "review", "queue":
+	case "inbox", "history", "detail", "review", "queue":
 		return h.report(c, out)
 	}
 	if !c.Confirm {
 		return errors.New("use --confirm for this action")
 	}
-	if e := requestLimits(&c); e != nil {
+	if e := r.requestLimits(&c); e != nil {
 		return e
 	}
 	row := h.find(c.ID)
+	if row != nil && h.inactive(row) {
+		return errors.New("inactive link")
+	}
 	if c.Value == "skip" || c.Value == "reopen" {
 		if row == nil || row.Destination != "" || ledger[row.Post+"/"+row.Key] != nil {
 			return errors.New("choose an unimported entry")
@@ -303,14 +306,17 @@ func (x *liveX) backfill(u *Account, c Command, r *xRecord, h *historyIndex, out
 	return nil
 }
 
-func requestLimits(c *Command) error {
+func (r *xRecord) requestLimits(c *Command) error {
+	if r.Daily != nil && (c.BudgetCents > r.monthly() || c.DayLimit > r.daily()) {
+		return errors.New("exceeds configured limits")
+	}
 	if c.BudgetCents == 0 {
-		c.BudgetCents = maxCents
+		c.BudgetCents = r.monthly()
 	}
 	if c.DayLimit == 0 {
-		c.DayLimit = pageLimit
+		c.DayLimit = r.daily()
 	}
-	if c.BudgetCents < 1 || c.BudgetCents > 1000 || c.DayLimit < 1 || c.DayLimit > 50 {
+	if c.BudgetCents < 1 || c.BudgetCents > 1000 || c.DayLimit < 1 || c.DayLimit > 500 {
 		return errors.New("invalid per-request budget or daily cap")
 	}
 	return nil

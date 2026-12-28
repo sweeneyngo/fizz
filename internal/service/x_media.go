@@ -16,7 +16,7 @@ import (
 )
 
 func (s *Server) mediaLookup(u *Account, selected []string, long map[string]bool) (map[string]contracts.XPost, error) {
-	return s.lookupWithLimits(u, selected, long, maxCents, pageLimit)
+	return s.lookupWithLimits(u, selected, long, 0, 0)
 }
 func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string]bool, maxCents, pageLimit int) (map[string]contracts.XPost, error) {
 	x := s.x
@@ -50,6 +50,12 @@ func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string
 		return nil, errors.New("select a window of 1 to 20 unique X posts")
 	}
 	now := time.Now()
+	if maxCents == 0 && pageLimit == 0 {
+		maxCents, pageLimit = r.monthly(), r.daily()
+	} else if r.Daily != nil {
+		maxCents = min(r.monthly(), maxCents)
+		pageLimit = min(r.daily(), pageLimit)
+	}
 	if now.Before(r.RetryAt) {
 		return nil, contracts.ErrRate
 	}
@@ -63,7 +69,10 @@ func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string
 	if long != nil {
 		cents -= len(ids)
 	}
-	if r.Pages >= pageLimit || r.Budget.ReservedCents+cents > maxCents {
+	if r.Pages >= pageLimit {
+		return nil, dayFull
+	}
+	if r.Budget.ReservedCents+cents > maxCents {
 		return nil, exhausted
 	}
 	r.Pages++
@@ -219,7 +228,7 @@ func (s *Server) xTransfer(u *Account, c Command, out *Response, r *personalReco
 	}
 	var err error
 	if c.Value == "x-reconcile" || c.Value == "x-long" {
-		if e := requestLimits(&c); e != nil {
+		if e := record.requestLimits(&c); e != nil {
 			return e
 		}
 		err = s.reconcileX(u, out, ledger, p, api, c)

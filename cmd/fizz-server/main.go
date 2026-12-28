@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"github.com/sweeneyngo/fizz/internal/classifier"
@@ -10,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -94,6 +97,17 @@ func main() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for now := range ticker.C {
+			for i := 0; i < 3; i++ {
+				if notice, err := s.DailyTick(now); err != nil {
+					log.Print("daily X check failed")
+				} else if notice != "" && runtime.GOOS == "darwin" {
+					ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+					if exec.CommandContext(ctx, "/usr/bin/osascript", "-e", "on run argv", "-e", `display notification (item 1 of argv) with title "Fizz"`, "-e", "end run", notice).Run() != nil {
+						log.Print("check x schedule for attention items")
+					}
+					cancel()
+				}
+			}
 			if s.Tick(now) != nil {
 				log.Print("scheduled check failed")
 			}

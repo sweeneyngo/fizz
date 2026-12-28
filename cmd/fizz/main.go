@@ -52,6 +52,11 @@ Private X links
   x more --source likes|bookmarks      read the next ten
   x list [--source likes|bookmarks]    list private post links
 X import history (Mac admin)
+  x check-bookmarks --confirm     verify owner and default page (52 cents reserved)
+  x inbox [--status review]        interactive review with resume
+  x schedule                      show daily discovery and verification
+  x schedule --enabled --budget-cents 1000 --day-limit 500 --confirm
+  x schedule --disabled --confirm  turn off scheduled reads
   x history [--status STATE] [--source likes|bookmarks] [--page N]
   x queue | x review | x detail ID   pending work, review list, or full timeline
   x backfill --source likes|bookmarks|folders [--restart] [--page-size N] --confirm   save one older page of links
@@ -161,6 +166,16 @@ func run(args []string) error {
 	if e != nil {
 		return e
 	}
+	if c.Op == "x" && c.Value == "inbox" {
+		if !term.IsTerminal(0) || j || c.Confirm || c.All {
+			return errors.New("use x inbox in an interactive terminal")
+		}
+		return inbox(os.Stdin, os.Stdout, c, func(cmd Command) (Response, error) {
+			var response Response
+			err := send(cmd, false, nil, nil, &response)
+			return response, err
+		}, openPost)
+	}
 	if c.Op == "personal" && c.Value == "connect" {
 		if !c.Confirm || !contracts.ValidOrigin(c.Source) || os.Getenv("FIZZ_URL") != "http://127.0.0.1:18787" || !term.IsTerminal(0) {
 			return errors.New("use local/fizz admin personal connect https://HOST --confirm in Terminal")
@@ -177,6 +192,9 @@ func run(args []string) error {
 	return request(c, j, nil, nil)
 }
 func request(c Command, j bool, media *uploadInput, observe func([]*Item)) error {
+	return send(c, j, media, observe, nil)
+}
+func send(c Command, j bool, media *uploadInput, observe func([]*Item), response *Response) error {
 	base := os.Getenv("FIZZ_URL")
 	if base == "" {
 		base = "http://127.0.0.1:8787"
@@ -277,6 +295,10 @@ func request(c Command, j bool, media *uploadInput, observe func([]*Item)) error
 		fmt.Println("Authorize read-only access in the browser, then run x status and x sync.")
 		return nil
 	}
+	if response != nil {
+		*response = out
+		return nil
+	}
 	if observe != nil {
 		observe(out.Items)
 		return nil
@@ -293,7 +315,7 @@ func request(c Command, j bool, media *uploadInput, observe func([]*Item)) error
 		return nil
 	}
 	if x := out.Live; x != nil {
-		fmt.Printf("X read-only  configured=%t connected=%t likes=%d bookmarks=%d more-likes=%t more-bookmarks=%t pages-today=%d reserved-cents=%d/100\n", x.Configured, x.Connected, x.Likes, x.Bookmarks, x.MoreLikes, x.MoreBookmarks, x.PagesToday, x.ReservedCents)
+		fmt.Printf("X read-only  configured=%t connected=%t likes=%d bookmarks=%d more-likes=%t more-bookmarks=%t pages-today=%d/%d reserved-cents=%d/%d\n", x.Configured, x.Connected, x.Likes, x.Bookmarks, x.MoreLikes, x.MoreBookmarks, x.PagesToday, x.DailyLimit, x.ReservedCents, x.MonthlyLimit)
 		for _, i := range out.Items {
 			fmt.Printf("%s  likes=%t bookmarks=%t\n", i.URL, i.Sources["likes"], i.Sources["bookmarks"])
 		}

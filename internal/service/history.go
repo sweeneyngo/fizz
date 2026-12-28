@@ -15,7 +15,7 @@ import (
 
 func historyOp(op string) bool {
 	switch op {
-	case "history", "queue", "review", "detail", "backfill", "inspect", "assess", "import", "retry", "resolve", "skip", "reopen":
+	case "inbox", "history", "queue", "review", "detail", "backfill", "inspect", "assess", "import", "retry", "resolve", "skip", "reopen":
 		return true
 	}
 	return false
@@ -24,6 +24,10 @@ func historyOp(op string) bool {
 // One sealed index per local and remote owner. Feed refreshes never replace
 // the older-page checkpoints. Only IDs, decisions and outcomes are retained.
 type historyIndex struct {
+	Seeded    bool
+	Observed  map[string]time.Time
+	Misses    map[string]int
+	Focus     map[string]string
 	Folders   []string
 	Rows      map[string]*HistoryRow
 	Next      map[string]string
@@ -43,6 +47,10 @@ func (x *liveX) index(tx *sql.Tx, actor string, r *xRecord) (*historyIndex, erro
 	if e := x.read(tx, historyKey(actor, r.Owner), h); e != nil && e != sql.ErrNoRows {
 		return nil, internal
 	}
+	if h.Seeded {
+		return h, nil
+	}
+	h.Seeded = true
 	for source, ids := range r.IDs {
 		h.discover(source, ids)
 		if _, ok := h.Next[source]; !ok {
@@ -72,6 +80,7 @@ func (h *historyIndex) row(post, key string) *HistoryRow {
 }
 func (h *historyIndex) discover(source string, ids []string) {
 	for _, id := range ids {
+		h.present(id)
 		p := h.row(id, "")
 		if p.State == "" {
 			setState(p, "indexed", "Link only. Inspect to check attachments.")
@@ -193,6 +202,12 @@ func (h *historyIndex) report(c Command, out *Response) error {
 				result.Bookmarks++
 			}
 		}
+		if h.inactive(r) {
+			copy := *r
+			copy.State = "inactive"
+			copy.Reason = "Absent from both feeds in two complete checks. Last state: " + r.State
+			r = &copy
+		}
 		if r.State != "expanded" {
 			result.Counts[r.State]++
 		}
@@ -207,7 +222,7 @@ func (h *historyIndex) report(c Command, out *Response) error {
 			if c.Value == "review" && r.State != "review" {
 				continue
 			}
-			if c.Value == "queue" {
+			if c.Value == "queue" || c.Value == "inbox" {
 				switch r.State {
 				case "indexed", "pending", "review", "attention", "failed", "ready":
 				default:
@@ -224,8 +239,7 @@ func (h *historyIndex) report(c Command, out *Response) error {
 	if c.Value == "detail" && len(rows) == 0 {
 		return errors.New("unknown history ID")
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
+	before := func(a, b HistoryRow) bool {
 		if a.Post == b.Post {
 			return a.Key < b.Key
 		}
@@ -233,8 +247,45 @@ func (h *historyIndex) report(c Command, out *Response) error {
 			return len(a.Post) > len(b.Post)
 		}
 		return a.Post > b.Post
-	})
+	}
+	sort.Slice(rows, func(i, j int) bool { return before(rows[i], rows[j]) })
 	result.Matches = len(rows)
+	if c.Value == "inbox" {
+		if len(rows) == 0 {
+			out.Message = "Queue empty."
+			return nil
+		}
+		if h.Focus == nil {
+			h.Focus = map[string]string{}
+		}
+		key := c.Source + "/" + c.Status
+		id := h.Focus[key]
+		if c.ID != "" {
+			id = c.ID
+		}
+		i := 0
+		if old := h.find(id); old != nil {
+			for n, row := range rows {
+				if !before(row, *old) {
+					i = n
+					break
+				}
+			}
+		}
+		switch c.File {
+		case "next":
+			i = (i + 1) % len(rows)
+		case "prev":
+			i = (i + len(rows) - 1) % len(rows)
+		case "first":
+			i = 0
+		}
+		h.Focus[key] = rows[i].ID
+		result.Position = i + 1
+		result.Rows = []HistoryRow{rows[i]}
+		return nil
+	}
+
 	start := (max(1, c.Page) - 1) * 50
 	if start < len(rows) {
 		result.Rows = rows[start:min(start+50, len(rows))]
