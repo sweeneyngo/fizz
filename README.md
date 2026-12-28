@@ -1,49 +1,43 @@
 # Fizz
 
-Review your X likes and bookmarks in a private web app or from the CLI. Choose which photos and videos to save to Immich, then check what was imported, skipped or left for review.
+A private review queue for X likes and bookmarks. Choose which photos and videos to save directly to your Immich library, then see what happened to each one.
 
-[Hosted app](#hosted-app) · [Quick start](#quick-start) · [Mac setup](local/README.md) · [Runbook](RUNBOOK.md) · [Roadmap](ROADMAP.md)
-
-## How it works
-
-1. **Refresh links.** Fizz reads likes and bookmarks together. A post in both feeds appears once. Removing it from both takes it out of the queue on the next complete refresh.
-2. **Review each attachment.** Open the original post or inspect its metadata. You decide whether to download media, import it or skip it.
-3. **Check the result.** A local CPU model suggests SFW or NSFW. Uncertain results wait for review. Fizz verifies the uploaded file and its Immich tag before marking the import complete.
-
-The queue shows work still to do. History keeps past decisions and verified imports, even when a post leaves the queue. Refreshing links never deletes an Immich copy or changes your X account.
+**v0 · Single-owner pilot**  ·  [Hosted app](#hosted-app) · [Local quick start](#quick-start) · [Usage](#x-usage) · [Roadmap](ROADMAP.md)
 
 ## Hosted app
 
-Open your protected Fizz address in a browser and sign in through Cloudflare Access. In this mode Fizz runs on the server. You can close Terminal and turn off the setup computer. SSH is for maintenance. The [server guide](deploy/README.md) covers deployment, backup and recovery.
+Sign in through Cloudflare Access from your phone or computer. The server runs Fizz, so **you can turn off your Mac**. Everyday use needs no Terminal, SSH session or pairing code. Use SSH for deployment and maintenance. The separate [SSH-only setup](deploy/README.md#server-local-use-over-ssh) requires an open connection.
 
-- **Queue** opens one item at a time. Use the arrows or switch to List for source and status filters. **Current** includes completed decisions. **History** also includes past sources.
-- **Open on X** takes you to the original. Visible thumbnails may load automatically and can be sensitive. **Preview** asks before fetching the full file. Closing a preview releases the browser copy.
-- **SFW** and **NSFW** open an import confirmation for that label. Confirming can put the original in your Immich timeline, including sound and metadata. **Skip** keeps the decision in History. Reopen a skipped item while it is current. Use the ellipsis for Details and Activity.
-- **Usage** compares local estimates with an actual monthly total you enter. Open the hosted URL with `#usage` to avoid thumbnail requests. Web reads have local ceilings of $10 per UTC month and 500 requests per UTC day. These limits track estimates, not the provider invoice.
-- The owner server runs no scheduled discovery or imports. Refresh links manually. A failed or incomplete refresh cannot establish that a post is gone. Source changes and takedown requests still need prompt attention.
+| In Fizz | What happens |
+| --- | --- |
+| **Refresh links** | Manually check likes and bookmarks. A post in both appears once. Daily checks are off. |
+| **Queue** | Review one item at a time or switch to **List** to filter by source and status. Open **…** for Details and Activity. |
+| **Open on X** or **Preview** | Visit the original post or confirm a full preview in Fizz. Closing the preview releases the browser copy. Previewing alone never imports a file. |
+| **SFW** or **NSFW** | Choose a tag, then confirm the individual import. The original goes into your Immich timeline with its metadata and any audio. No album is required. |
+| **Skip** | Record the decision without changing X. You can reopen a skipped item while it is current. |
+| **Usage** | Compare estimated X costs by feature with the monthly spend you enter. Open the app with `#usage` to avoid thumbnail requests. |
 
-Verify the approved X use case and your rights to the selected media before transferring it. Keep the old Mac service stopped after moving to the server. Never run two copies against the same connected account.
+Visible thumbnails can load automatically, may contain sensitive material and can use X credits. Full previews and imports each require approval. Fizz never unlikes or unbookmarks posts.
 
-## Local review on Mac
+## What stays in the queue?
 
-Once the [Mac service](local/README.md) has an admin login and a connected X account, open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run the command shown in your own tab, then select **Check pairing**. Pairing replaces the previous grant. Shift+Escape locks the tab. A grant ends after 12 hours, a server restart or expiry of the admin login.
+**Queue** shows outstanding work. **Current** includes completed decisions for posts still liked or bookmarked. **History** also includes past sources, skips and verified imports.
 
-- With `local/fizz admin ui CODE --thumbnails`, visible current attachments can load sensitive thumbnails automatically. Uncheck the option before pairing or omit the flag to browse locally without automatic X reads.
-- **Preview** asks before downloading one photo or video for this tab. Playback starts muted. Close the preview to release it. No preview is added to Immich. Full previews use the existing 128 MiB media limit.
-- Reload the page to pick up CLI changes. **Refresh links** checks membership on X after confirmation. X metadata reads, including those for thumbnails and previews, use the same $10 monthly and 500 daily local ceilings. Nothing runs on a schedule.
-- **Details** shows the local ID, classification, source link and last full check. Past entries stay in history without automatic media requests.
+If you remove a like but keep the bookmark, the post stays current. Once it leaves both feeds, the next complete refresh takes it out of the queue. An incomplete refresh cannot establish that a post is gone. Refreshing leaves your history and Immich files intact.
 
-Review the attachment and rights before confirming any download. **Assess only** classifies locally. Import and manual labels can put an original in your Immich timeline. A retry can resume a transfer. Approvals expire after two minutes and work once.
+Fizz verifies the file and tag in Immich before marking an import complete. Its local CPU classifier can suggest a label. Uncertain results need review, and sampled video frames can miss sensitive content.
 
-## X usage
+## Choose a setup
 
-Open [Usage](http://127.0.0.1:18787/ui/#usage) directly to avoid loading thumbnails, or run `local/fizz admin x usage`. Add `--json` for structured data or `--month YYYY-MM` for a previous UTC month. These reports use local data only.
+| Goal | Start here |
+| --- | --- |
+| Try a file without X or Immich credentials | [Docker quick start](#quick-start) |
+| Connect X and a personal Immich library | [Mac setup](local/README.md#private-x-links) |
+| Move an existing owner database to a server | [Server setup, backup and recovery](deploy/README.md) |
+| Try two accounts with generated media | [Offline walkthrough](RUNBOOK.md#build-and-verify) |
+| Test a shared album with local Immich | [Mac test stack](local/README.md#run) |
 
-Fizz groups new X reservations by feature and UTC day. A batch can include multiple posts, an empty page can still reserve budget, and failed reads still count. Earlier reservations appear under **Before tracking**. The amounts exclude hosting, storage and network costs.
-
-To compare, enter the Fizz app’s month-to-date USD spend from the [X Developer Console](https://console.x.com/) in Usage, or run `local/fizz admin x usage --month YYYY-MM --actual-usd AMOUNT --confirm`. Use the same UTC month. Leave it blank if Fizz’s spend cannot be isolated. A credit balance or top-up does not measure spend.
-
-The latest entry for each month is stored locally with the estimate at that moment. Updating the entry replaces the comparison for that month. It never changes the budget or bills the account. Actual spend is monthly, while the feature split is estimated.
+Keep the Mac service stopped after moving to the server. Never run two installations against the same connected account. The commands below target a local installation.
 
 ## Quick start
 
@@ -64,16 +58,18 @@ Try a file you own, then stop the server when finished.
 
 The Docker setup keeps files in a local volume and runs the classifier on CPU. It needs no X or Immich credentials. Use `./setup start` to resume.
 
-## Choose a workflow
+## Local review on Mac
 
-| Goal | Guide |
-| --- | --- |
-| Review local files in Docker | [Docker setup and storage](RUNBOOK.md#docker-cli-setup) |
-| Try two accounts with generated media | [Offline walkthrough](RUNBOOK.md#build-and-verify) |
-| Test a shared album with local Immich | [Mac test stack](local/README.md#run) |
-| Connect X and a personal Immich library | [Private Mac pilot](local/README.md#private-x-links) |
+Once the [Mac service](local/README.md) has an admin login and a connected X account, open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run the command shown in your own tab, then select **Check pairing**. Pairing replaces the previous grant. Shift+Escape locks the tab. A grant ends after 12 hours, a server restart or expiry of the admin login.
 
-## Using the Mac pilot
+- With `local/fizz admin ui CODE --thumbnails`, visible current attachments can load sensitive thumbnails automatically. Uncheck the option before pairing or omit the flag to browse locally without automatic X reads.
+- **Preview** asks before downloading one photo or video for this tab. Playback starts muted. Close the preview to release it. No preview is added to Immich. Full previews use the existing 128 MiB media limit.
+- Reload the page to pick up CLI changes. **Refresh links** checks membership on X after confirmation. X metadata reads, including those for thumbnails and previews, use the same $10 monthly and 500 daily local ceilings. Nothing runs on a schedule.
+- **Details** shows the local ID, classification, source link and last full check. Past entries stay in history without automatic media requests.
+
+Review the attachment and rights before confirming any download. **Assess only** classifies locally. Import and manual labels can put an original in your Immich timeline. A retry can resume a transfer. Approvals expire after two minutes and work once.
+
+### Mac CLI
 
 After connecting your accounts, run a manual refresh. X reads can spend API credits. Check your budget and approved use case first.
 
@@ -87,8 +83,24 @@ local/fizz admin x history
 
 Use `x current` to see all current outcomes, including completed imports. In the inbox, type `o` to open a post, `n` for the next entry or `q` to leave and resume later. Each transfer requires confirmation. [More CLI commands](local/README.md#history-and-individual-library-imports)
 
+## X usage
+
+Web reads have local limits of $10 per UTC month and 500 requests per UTC day. These limits use estimates and cannot guarantee a cap on the provider invoice.
+
+Open [Usage](http://127.0.0.1:18787/ui/#usage) directly to avoid loading thumbnails, or run `local/fizz admin x usage`. Add `--json` for structured data or `--month YYYY-MM` for a previous UTC month. These reports use local data only.
+
+Fizz groups new X reservations by feature and UTC day. A batch can include multiple posts, an empty page can still reserve budget, and failed reads still count. Earlier reservations appear under **Before tracking**. The amounts exclude hosting, storage and network costs.
+
+To compare, enter the Fizz app’s month-to-date USD spend from the [X Developer Console](https://console.x.com/) in Usage, or run `local/fizz admin x usage --month YYYY-MM --actual-usd AMOUNT --confirm`. Use the same UTC month. Leave it blank if Fizz’s spend cannot be isolated. A credit balance or top-up does not measure spend.
+
+The latest entry for each month is stored locally with the estimate at that moment. Updating the entry replaces the comparison for that month. It never changes the budget or bills the account. Actual spend is monthly, while the feature split is estimated.
+
 ## Project status
 
-Fizz is a **single-owner V0 pilot** built with Go and SQLite. The hosted app and the Mac workflow are alternative installations. The two-user walkthrough uses generated sources. Shared X imports and automatic source cleanup remain disabled. Keep the database, encryption key and CLI output private.
+Fizz runs on Go and SQLite. The hosted pilot supports one owner. Shared X imports and automatic source cleanup remain disabled.
 
-See the [acceptance record and classifier benchmarks](GATES.md) for tested behavior and known limitations. The [roadmap](ROADMAP.md) tracks the remaining release checks.
+- **Release checks.** A live import through the hosted UI and an isolated reconnect test remain open. The [acceptance record](GATES.md) covers tested behavior and classifier limits.
+- **X permissions.** Confirm that your approved use case covers previews, classification, storage and retention before using those features. Only transfer media you have permission to copy. Source changes and takedown requests need manual attention.
+- **Recovery.** Encrypted Fizz backups run on demand. Back up Immich originals separately. Keep the database, encryption key and CLI output private.
+
+See the [v0 checklist](ROADMAP.md#v0-release-checklist) for remaining work and the [runbook](RUNBOOK.md) for local operations.
