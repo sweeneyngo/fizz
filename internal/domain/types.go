@@ -25,7 +25,7 @@ const (
 
 func (l Label) Confirmed() bool { return l == Safe || l == Sensitive }
 
-const MaxImport = 16 << 20
+const MaxImport = 128 << 20
 
 type Result struct {
 	Risk       *float64 `json:",omitempty"`

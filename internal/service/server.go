@@ -179,9 +179,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var c Command
 	if r.URL.Path == "/import" {
 		c.Op = "import"
-		c.Media, e = io.ReadAll(http.MaxBytesReader(w, r.Body, MaxImport))
+		if r.ContentLength > MaxImport {
+			http.Error(w, "file exceeds 128 MiB", 400)
+			return
+		}
+		if r.ContentLength > 0 {
+			c.Media = make([]byte, int(r.ContentLength))
+			_, e = io.ReadFull(r.Body, c.Media)
+		} else {
+			c.Media, e = io.ReadAll(http.MaxBytesReader(w, r.Body, MaxImport))
+		}
 		if e != nil {
-			http.Error(w, "invalid upload or over 16 MiB", 400)
+			http.Error(w, "invalid upload or over 128 MiB", 400)
 			return
 		}
 	} else {

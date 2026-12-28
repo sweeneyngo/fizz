@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"github.com/sweeneyngo/fizz/internal/providers"
+	"io"
 	"mime/multipart"
 	"strings"
 	"time"
@@ -26,11 +27,14 @@ type Immich struct {
 }
 
 func (m *Immich) request(method, path, kind string, body []byte, out any) error {
+	return m.call(method, m.root()+path, kind, "x-api-key", m.Key, body, out)
+}
+func (m *Immich) root() string {
 	root := base
 	if m.Local {
 		root = LocalURL
 	}
-	return m.call(method, root+path, kind, "x-api-key", m.Key, body, out)
+	return root
 }
 func (m *Immich) get(path string, out any) error { return m.request("GET", path, "", nil, out) }
 func (m *Immich) Check() error {
@@ -69,7 +73,7 @@ func (m *Immich) Upload(owner string, data []byte) (string, error) {
 		return "", e
 	}
 	var result struct{ ID, Status string }
-	if e = m.request("POST", "/assets", contentType, dataBody, &result); e != nil {
+	if e = m.uploadBody(m.root(), m.Key, contentType, dataBody, &result); e != nil {
 		return "", e
 	}
 	if !id.MatchString(result.ID) || result.Status != "created" && result.Status != "duplicate" {
@@ -152,7 +156,15 @@ func (m *Immich) Place(asset, album string) error {
 
 var _ providers.Destination = (*Immich)(nil)
 
-func assetBody(data []byte) ([]byte, string, string, error) {
+type multipartBody struct {
+	io.Reader
+	size int64
+}
+
+func (c *Client) uploadBody(root, key, ct string, body *multipartBody, out any) error {
+	return c.do("POST", root+"/assets", ct, "x-api-key", key, body.Reader, body.size, 5*time.Minute, out)
+}
+func assetBody(data []byte) (*multipartBody, string, string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	stamp := time.Now().UTC().Format(time.RFC3339)
@@ -173,13 +185,16 @@ func assetBody(data []byte) ([]byte, string, string, error) {
 	default:
 		return nil, "", "", ErrProvider
 	}
-	part, e := w.CreateFormFile("assetData", name)
+	_, e := w.CreateFormFile("assetData", name)
 	if e != nil {
 		return nil, "", "", ErrProvider
 	}
-	if _, e = part.Write(data); e != nil || w.Close() != nil {
+	split := buf.Len()
+	if w.Close() != nil {
 		return nil, "", "", ErrProvider
 	}
 
-	return buf.Bytes(), w.FormDataContentType(), kind, nil
+	b := buf.Bytes()
+	stream := io.MultiReader(bytes.NewReader(b[:split]), bytes.NewReader(data), bytes.NewReader(b[split:]))
+	return &multipartBody{stream, int64(len(data) + len(b))}, w.FormDataContentType(), kind, nil
 }

@@ -9,6 +9,7 @@ import (
 	"image/color"
 	_ "image/jpeg"
 	"math/bits"
+	"os"
 	"os/exec"
 	"runtime"
 	"time"
@@ -16,7 +17,7 @@ import (
 	. "github.com/sweeneyngo/fizz/internal/domain"
 )
 
-var badMedia = errors.New("expected a complete JPEG, PNG, GIF or MP4 up to 16 MiB")
+var badMedia = errors.New("expected a complete JPEG, PNG, GIF or MP4 up to 128 MiB")
 
 // Compare a coarse horizontal gradient and mean RGB. This only suggests a
 // review candidate. Only the full content checksum can suppress an import.
@@ -123,9 +124,38 @@ func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
 			bin = "/opt/homebrew/bin/ffmpeg"
 		}
 	}
-	cmd := exec.CommandContext(ctx, bin, "-nostdin", "-v", "error", "-xerror", "-max_alloc", "67108864", "-protocol_whitelist", "pipe", "-threads", "1", "-f", format, "-i", "pipe:0", "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", "scale=224:224", "-fps_mode", "passthrough", "-frames:v", "33", "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1")
+	input := []string{"-protocol_whitelist", "pipe", "-f", format, "-i", "pipe:0"}
+	var file *os.File
+	// End-indexed MP4s need seeking. Only pass an unlinked private file
+	// descriptor to FFmpeg, never enable arbitrary file or network URLs.
+	if format == "mov" && needsSeek(data) {
+		var err error
+		file, err = os.CreateTemp("", "fizz-clip-*")
+		if err != nil {
+			return f, nil, errors.New("private video scratch space unavailable")
+		}
+		defer file.Close()
+		if os.Remove(file.Name()) != nil {
+			return f, nil, errors.New("cannot unlink video scratch file")
+		}
+		if _, err = file.Write(data); err != nil {
+			return f, nil, errors.New("cannot buffer video")
+		}
+		if _, err = file.Seek(0, 0); err != nil {
+			return f, nil, badMedia
+		}
+		input = []string{"-protocol_whitelist", "fd", "-f", "mov", "-fd", "0", "-i", "fd:"}
+	}
+	args := []string{"-nostdin", "-v", "error", "-xerror", "-max_alloc", "67108864", "-threads", "1"}
+	args = append(args, input...)
+	args = append(args, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", "scale=224:224", "-fps_mode", "passthrough", "-frames:v", "33", "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1")
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = []string{"LC_ALL=C"}
-	cmd.Stdin = bytes.NewReader(data)
+	if file != nil {
+		cmd.Stdin = file
+	} else {
+		cmd.Stdin = bytes.NewReader(data)
+	}
 	raw, e := cmd.Output()
 	if errors.Is(e, exec.ErrNotFound) {
 		return f, nil, errors.New("install ffmpeg to import animations and clips")
@@ -152,4 +182,24 @@ func Inspect(c Classifier, data []byte) (Attachment, *ImportInfo, error) {
 	}
 	f.Result = best
 	return f, v, nil
+}
+
+func needsSeek(b []byte) bool {
+	for len(b) >= 8 {
+		size := uint64(binary.BigEndian.Uint32(b))
+		switch string(b[4:8]) {
+		case "moov":
+			return false
+		case "mdat":
+			return true
+		}
+		if size == 1 && len(b) >= 16 {
+			size = binary.BigEndian.Uint64(b[8:])
+		}
+		if size < 8 || size > uint64(len(b)) {
+			return false
+		}
+		b = b[size:]
+	}
+	return false
 }
