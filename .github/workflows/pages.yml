@@ -1,0 +1,61 @@
+name: Fizz Pages
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/pages.yml
+      - deploy/pages*.py
+      - internal/service/web/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pages.yml
+      - deploy/pages*.py
+      - internal/service/web/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 deploy/pages_test.py
+      - run: python3 deploy/pages.py build
+      - run: node --check _site/app.js
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.FIZZ_PAGES_READY == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require Access on the site and API
+        run: python3 deploy/pages.py check
+      - uses: actions/configure-pages@v5
+      - run: python3 deploy/pages.py build
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ./_site
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Recheck anonymous access
+        run: python3 deploy/pages.py check
