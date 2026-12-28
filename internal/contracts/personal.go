@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/sweeneyngo/fizz/internal/domain"
@@ -69,17 +71,24 @@ func (p *Personal) Create(c *Client) error {
 	if p.get(c, "/api-keys/me", &key) != nil {
 		return errors.New("cannot verify API key permissions")
 	}
-	allowed := map[string]bool{"user.read": false, "album.create": false, "album.read": false, "albumAsset.create": false, "asset.upload": false, "asset.read": false}
+	required := []string{"user.read", "album.create", "album.read", "albumAsset.create", "asset.upload", "asset.read"}
 	for _, perm := range key.Permissions {
-		if _, ok := allowed[perm]; !ok {
-			return errors.New("use only the six Fizz Test permissions")
+		if !slices.Contains(required, perm) {
+			reason := "extra permissions enabled"
+			if perm == "all" {
+				reason = "full access enabled"
+			}
+			return fmt.Errorf("Immich key has %s. Edit the key, clear Select all, then select only %s and save", reason, strings.Join(required, ", "))
 		}
-		allowed[perm] = true
 	}
-	for perm, found := range allowed {
-		if !found {
-			return fmt.Errorf("missing permission %s", perm)
+	var missing []string
+	for _, perm := range required {
+		if !slices.Contains(key.Permissions, perm) {
+			missing = append(missing, perm)
 		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing Immich permissions %s", strings.Join(missing, ", "))
 	}
 	body, _ := json.Marshal(map[string]string{"albumName": PersonalName})
 	var a personalAlbum

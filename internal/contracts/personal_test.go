@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/sweeneyngo/fizz/internal/providers"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -70,8 +71,8 @@ func TestPersonal(t *testing.T) {
 	})}
 	p := Personal{Origin: "https://example.invalid", Key: "test"}
 	extra = true
-	if p.Create(c) == nil || writes > 0 {
-		t.Fatal("accepted excess privileges")
+	if e := p.Create(c); e == nil || writes > 0 || !strings.Contains(e.Error(), "Select all") || !strings.Contains(e.Error(), "albumAsset.create") {
+		t.Fatalf("expected actionable full-access error before any write, got %v", e)
 	}
 	extra = false
 	if e := p.Create(c); e != nil {

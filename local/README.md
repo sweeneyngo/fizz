@@ -86,7 +86,7 @@ For a personal Immich identity check, run `local/fizz admin probe https://YOUR-H
 
 ## Private Fizz Test album
 
-On a trusted single-user Mac, the admin can connect one HTTPS Immich 4 account. Create a dedicated API key with exactly `user.read`, `album.create`, `album.read`, `albumAsset.create`, `asset.upload` and `asset.read`. These permissions extend beyond one album. Fizz pins the owner and newly created album ID. No sharing, tags, cleanup or scheduled uploads. The original appears in the Immich timeline, including any metadata and audio.
+On a trusted single-user Mac, the admin can connect one HTTPS Immich 4 account. In Account Settings → API Keys, create or edit a dedicated key. Clear **Select all** and check only the six individual permissions `user.read`, `album.create`, `album.read`, `albumAsset.create`, `asset.upload` and `asset.read`. These permissions extend beyond one album. Fizz pins the owner and newly created album ID. No sharing, tags, cleanup or scheduled uploads. The original appears in the Immich timeline, including any metadata and audio.
 
 ```sh
 local/fizz admin personal connect https://YOUR-HOST --confirm
