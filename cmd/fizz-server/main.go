@@ -3,12 +3,14 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/sweeneyngo/fizz/internal/classifier"
 	"github.com/sweeneyngo/fizz/internal/localimmich"
 	"github.com/sweeneyngo/fizz/internal/service"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -67,7 +69,13 @@ func main() {
 		if !net.ParseIP(host).IsLoopback() {
 			log.Fatal("local Immich requires loopback")
 		}
-		fmt.Println("Fizz local Immich, synthetic source only")
+		model, err := classifier.Open(filepath.Join(*dir, "model"))
+		if err != nil {
+			log.Print("Model unavailable. Unconfirmed items require manual review.")
+		}
+		defer model.Close()
+		s.UseClassifier(model)
+		fmt.Println("Fizz local Immich, synthetic source only", model.Version())
 	} else {
 		fmt.Println("Fizz fixture mode. No real provider access.")
 	}

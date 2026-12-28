@@ -5,6 +5,7 @@ import (
 	"errors"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"github.com/sweeneyngo/fizz/internal/providers"
+	"image"
 	"path/filepath"
 	"testing"
 	"time"
@@ -166,5 +167,92 @@ func TestBulkEligibility(t *testing.T) {
 		if e != nil || len(out.Items) != 1 || out.Items[0].ID != "103" {
 			t.Fatalf("dry=%v got %d %v", dry, len(out.Items), e)
 		}
+	}
+}
+
+type delayedAlbum struct {
+	providers.Library
+	reads int
+}
+
+func (d *delayedAlbum) Get(id string) (providers.Asset, bool) {
+	a, ok := d.Library.Get(id)
+	if a.Album != "" && d.reads == 0 {
+		d.reads++
+		a.Album = ""
+	}
+	return a, ok
+}
+func TestDelayedAlbumReadback(t *testing.T) {
+	u := account(t)
+	d := &delayedAlbum{}
+	if e := u.run(u.Queue["101"], d); e != nil || d.Uploads != 1 || u.Removals != 1 {
+		t.Fatal("confirmation should retry only the read", e)
+	}
+}
+
+type changingModel struct {
+	version string
+	calls   int
+	fail    bool
+}
+
+func (m *changingModel) Version() string { return m.version }
+func (m *changingModel) Predict(_ image.Image) (Result, error) {
+	m.calls++
+	if m.fail {
+		return Result{}, errors.New("unavailable")
+	}
+	return Result{Label: Safe, Model: m.version, Confidence: .99}, nil
+}
+func TestUpgradeAndFailure(t *testing.T) {
+	u := account(t)
+	if e := u.run(u.Queue["101"], &u.Library); e != nil {
+		t.Fatal(e)
+	}
+	u.Queue["104"].Files[0].Override = Sensitive
+	m := &changingModel{version: "test-v2", fail: true}
+	s := Server{model: m}
+	s.prepare(u)
+	if u.Queue["102"].Ready() {
+		t.Fatal("old fixture label still active")
+	}
+	syncFeed := func() {
+		t.Helper()
+		if e := u.discover(&u.Feed, m); e != nil {
+			t.Fatal(e)
+		}
+	}
+	syncFeed()
+	if u.Queue["102"].Ready() || m.calls != 1 {
+		t.Fatal("failed prediction accepted")
+	}
+	m.fail = false
+	syncFeed()
+	syncFeed()
+	if m.calls != 2 || !u.Queue["102"].Ready() {
+		t.Fatal("cache or retry")
+	}
+	if u.Queue["101"].Files[0].Model != providers.Version || u.Queue["104"].Files[0].Effective() != Sensitive {
+		t.Fatal("rewrote verified or manual decision")
+	}
+	m.version = "test-v3"
+	syncFeed()
+	if m.calls != 3 || u.Queue["102"].Files[0].Model != m.version {
+		t.Fatal("old version reused")
+	}
+}
+
+func TestIncompleteTransferCannotReuseFixtureDecision(t *testing.T) {
+	u := account(t)
+	i := u.Queue["101"]
+	u.Library.FailTag = true
+	if e := u.run(i, &u.Library); e == nil {
+		t.Fatal("expected failure")
+	}
+	s := Server{model: &changingModel{version: "real-v1"}}
+	s.prepare(u)
+	if i.State != Pending || i.Ready() || i.CleanupSources != nil || i.Files[0].Asset == "" {
+		t.Fatal("stale approval survived upgrade")
 	}
 }

@@ -77,7 +77,7 @@ func (i *Item) Move(to State) bool {
 			return false
 		}
 	case Failed:
-		if to != Approved {
+		if to != Approved && to != Pending {
 			return false
 		}
 	case Approved:
@@ -118,6 +118,7 @@ type Response struct {
 	Status []Status
 }
 type Status struct {
+	Classifier                                                 string
 	Destination                                                string
 	User                                                       string
 	Admin, Delegate, Cleanup, Paused, X, Immich, Refresh, Poll bool

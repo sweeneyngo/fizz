@@ -13,6 +13,7 @@ case "${1:-}" in
  install)
  mkdir -p "$state"
  go build -o "$state/" ./cmd/...
+ local/model/install
  if [ ! -e "$state/.env" ]; then
    secret=$(openssl rand -hex 32)
    printf 'DB_PASSWORD=%s\n' "$secret" > "$state/.env"
