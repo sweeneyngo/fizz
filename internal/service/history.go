@@ -24,6 +24,7 @@ func historyOp(op string) bool {
 // One sealed index per local and remote owner. Feed refreshes never replace
 // the older-page checkpoints. Only IDs, decisions and outcomes are retained.
 type historyIndex struct {
+	newIDs    bool
 	Current   map[string]string
 	Refreshed time.Time
 	Seeded    bool
@@ -72,6 +73,7 @@ func setState(row *HistoryRow, state, reason string) {
 func (h *historyIndex) row(post, key string) *HistoryRow {
 	id := post + "/" + key
 	if h.Rows[id] == nil {
+		h.newIDs = true
 		r := &HistoryRow{ID: token()[:16], Post: post, Key: key}
 		if key != "" {
 			r.Sources = h.row(post, "").Sources
@@ -241,12 +243,8 @@ func (h *historyIndex) report(c Command, out *Response) error {
 			if c.Value == "review" && r.State != "review" {
 				continue
 			}
-			if c.Value == "queue" || c.Value == "inbox" {
-				switch r.State {
-				case "indexed", "pending", "review", "attention", "failed", "ready":
-				default:
-					continue
-				}
+			if (c.Value == "queue" || c.Value == "inbox") && !queueState(r.State) {
+				continue
 			}
 		}
 		row := *r
@@ -269,6 +267,10 @@ func (h *historyIndex) report(c Command, out *Response) error {
 	}
 	sort.Slice(rows, func(i, j int) bool { return before(rows[i], rows[j]) })
 	result.Matches = len(rows)
+	if c.Value == "web-snapshot" {
+		result.Rows = rows
+		return nil
+	}
 	if c.Value == "inbox" {
 		if len(rows) == 0 {
 			out.Message = "Queue empty."
@@ -367,4 +369,12 @@ func (h *historyIndex) report(c Command, out *Response) error {
 	}
 	out.Message = strings.TrimSpace(b.String())
 	return nil
+}
+
+func queueState(state string) bool {
+	switch state {
+	case "indexed", "pending", "review", "attention", "failed", "ready":
+		return true
+	}
+	return false
 }

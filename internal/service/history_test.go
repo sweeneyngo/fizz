@@ -214,7 +214,17 @@ func TestLibraryApproval(t *testing.T) {
 	if uploads != 0 || run(Command{Value: "review"}, true).History.Matches != 1 {
 		t.Fatal("early upload")
 	}
-	run(Command{Value: "resolve", ID: id, Confirm: true, Label: Sensitive}, false)
+	tab := pairTestTab(t, s)
+	var snap uiSnapshot
+	tab.send(uiRequest{Op: "read"}, 200, &snap)
+	var approval struct{ Ticket string }
+	before := downloads
+	tab.send(uiRequest{Op: "prepare", ID: id, Action: "resolve", Label: Sensitive, Revision: snap.Revisions[id]}, 200, &approval)
+	if downloads != before || uploads != 0 {
+		t.Fatal("transfer during preparation")
+	}
+	tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 400, nil)
+	tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 403, nil)
 	if uploads != 1 || tagged {
 		t.Fatal("expected tag failure")
 	}

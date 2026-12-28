@@ -16,7 +16,7 @@ The goal is a CLI workflow for two people who control their own sources, review 
 
 ## After V0
 
-Gather feedback on the CLI before designing a web interface. Additional sources, messaging integrations and broader tagging are deferred.
+Gather feedback on the CLI and the Mac pilot’s local review interface. Additional sources, messaging integrations and broader tagging are deferred.
 
 ## Original design and acceptance criteria
 

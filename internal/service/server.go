@@ -20,6 +20,7 @@ import (
 )
 
 type Server struct {
+	browser           browserAccess
 	personalVault     *contracts.Vault
 	personalTransport http.RoundTripper
 	x                 *liveX
@@ -134,6 +135,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	if s.x != nil && strings.HasPrefix(r.URL.Path, "/ui/") {
+		s.serveUI(w, r)
+		return
+	}
 	if s.x != nil && (r.URL.Path == "/callback" || strings.HasPrefix(r.URL.Path, "/x/")) {
 		s.xHTTP(w, r)
 		return
@@ -200,6 +205,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad command", 400)
 			return
 		}
+	}
+	if c.Op == "ui" && s.x != nil {
+		s.pairUI(w, actor, hash, c.ID)
+		return
 	}
 	out, err := s.execute(tx, actor, c)
 	if errors.Is(err, internal) || tx.Commit() != nil {

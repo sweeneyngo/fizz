@@ -1,6 +1,6 @@
 # Fizz
 
-Review your X likes and bookmarks in a terminal. Choose which photos and videos to save to Immich, then check what was imported, skipped or left for review.
+Review your X likes and bookmarks in a terminal or a local browser. Choose which photos and videos to save to Immich, then check what was imported, skipped or left for review.
 
 [Quick start](#quick-start) · [Mac setup](local/README.md) · [Runbook](RUNBOOK.md) · [Roadmap](ROADMAP.md)
 
@@ -11,6 +11,14 @@ Review your X likes and bookmarks in a terminal. Choose which photos and videos 
 3. **Check the result.** A local CPU model suggests SFW or NSFW. Uncertain results wait for review. Fizz verifies the uploaded file and its Immich tag before marking the import complete.
 
 The queue shows work still to do. History keeps past decisions and verified imports, even when a post leaves the queue. Refreshing links never deletes an Immich copy or changes your X account.
+
+## Local review on Mac
+
+Once the [Mac service](local/README.md) has an admin login and a connected X account, open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run `local/fizz admin ui CODE` from your checkout using the code shown in your own tab. Select **Check pairing**. Pairing replaces the previous grant. Lock the tab when finished. A grant ends after 12 hours, a server restart or expiry of the admin login.
+
+**Reload saved data** reads the same index as the CLI. **Refresh links** requests a paid X check after confirmation. Manual web actions use local ceilings of $10 per UTC month and 500 requests per UTC day. No automatic checks are enabled. The artwork is decorative. **Open on X** visits the original post in a separate tab.
+
+Review the attachment and rights before confirming any download. **Assess only** classifies locally. Import and manual labels can put an original in your Immich timeline. A retry can resume a transfer. Approvals expire after two minutes and work once.
 
 ## Quick start
 

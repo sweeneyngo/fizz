@@ -1,0 +1,580 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+let page = 0,
+  source = "",
+  state = "",
+  selected,
+  snap,
+  ticket,
+  busy = false;
+const paths = {
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  queue: "M3 5h18v14H3z M3 13h5l2 3h4l2-3h5",
+  current: "M4 5h16v14H4z M8 2v6m8-6v6M4 10h16m-12 4h3",
+  history: "M3 11a9 9 0 1 1 2 7M3 4v7h6m3-4v6l4 2",
+  heart: "M12 21 3 12C-3 4 7 0 12 7c5-7 15-3 9 5Z",
+  bookmark: "M6 3h12v18l-6-4-6 4Z",
+  refresh:
+    "M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6M3 14a9 9 0 0 0 16 4l2-3m0 6v-6h-6",
+  lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3",
+  arrow: "M12 4v16m-7-7 7 7 7-7",
+  back: "M20 12H4m7-7-7 7 7 7",
+  check: "m4 13 5 5 11-12",
+};
+const icon = (k) =>
+  '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
+  paths[k] +
+  '"/></svg>';
+const seal =
+  '<svg viewBox="0 0 112 112" class="seal" aria-hidden="true"><g stroke="currentColor" fill="none"><circle cx="56" cy="56" r="51" stroke-width="2.7"/><circle cx="56" cy="56" r="47.5"/><circle cx="56" cy="56" r="33" stroke-width="1.4"/><path id="circle" d="M56 16a40 40 0 1 1-.01 0" stroke="none"/><g stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M29 56Q56 26 83 56Q56 86 29 56Z"/><circle cx="56" cy="56" r="11"/><path d="M56 30v6M43 33l3 6M69 33l-3 6M56 82v-6M43 79l3-6M69 79l-3-6"/></g></g><circle cx="56" cy="56" r="6" fill="currentColor"/><circle cx="59" cy="52" r="2.5" fill="#fffaed"/><text fill="currentColor" font-family="Arial" font-weight="900" font-size="10.5" letter-spacing="1.35"><textPath href="#circle" textLength="250">FIZZ • MEDIA ARCHIVE • FIZZ • MEDIA ARCHIVE • </textPath></text></svg>';
+const palettes = [
+  [
+    "Matcha",
+    "#085744",
+    "#bd3815",
+    "#f34a1e",
+    "#152e28",
+    "#455850",
+    "#f6f3df",
+    "#fffdf0",
+    "#def376",
+  ],
+  [
+    "Cherry",
+    "#762247",
+    "#ae3227",
+    "#ff5445",
+    "#38172b",
+    "#654354",
+    "#fff0ed",
+    "#fff9f2",
+    "#ffb6b2",
+  ],
+  [
+    "Lagoon",
+    "#005e81",
+    "#aa361e",
+    "#ff6b38",
+    "#112e40",
+    "#405969",
+    "#e2f3f1",
+    "#f5fffc",
+    "#9ce6d8",
+  ],
+  [
+    "Iris",
+    "#4d27a1",
+    "#b91e59",
+    "#fa3585",
+    "#211632",
+    "#57466b",
+    "#f1edff",
+    "#fffbff",
+    "#e1cef8",
+  ],
+  [
+    "Cobalt",
+    "#1739b4",
+    "#b92535",
+    "#dc2c3c",
+    "#1b2339",
+    "#525469",
+    "#f8f3e6",
+    "#fffcf4",
+    "#ffe474",
+  ],
+];
+function palette(i) {
+  const [name, ...colors] = palettes[i];
+  [
+    "green",
+    "red",
+    "accent",
+    "ink",
+    "muted",
+    "paper",
+    "sheet",
+    "highlight",
+  ].forEach((k, j) => document.body.style.setProperty("--" + k, colors[j]));
+  $("swatches").innerHTML =
+    '<span aria-live="polite">' +
+    name +
+    "</span>" +
+    palettes
+      .map(
+        ([n, ink, _, accent], j) =>
+          '<button class="swatch" style="--tone:' +
+          ink +
+          ";--pop:" +
+          accent +
+          '" aria-label="' +
+          n +
+          '" title="' +
+          n +
+          '" aria-pressed="' +
+          (i === j) +
+          '" data-palette="' +
+          j +
+          '"></button>',
+      )
+      .join("");
+}
+palette(
+  palettes[Number(localStorage.palette)] ? Number(localStorage.palette) : 0,
+);
+
+const sourceKeys = ["", "likes", "bookmarks"];
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const entrance = (element) => {
+  if (!reduce.matches && element.animate)
+    element.animate(
+      [
+        { opacity: 0.35, translate: "0 4px" },
+        { opacity: 1, translate: "0 0" },
+      ],
+      { duration: 170, easing: "ease-out" },
+    );
+};
+document.body.dataset.font = $("type").value =
+  localStorage.type === "book" ? "book" : "modern";
+$("nav").innerHTML = ["Queue", "Current", "History"]
+  .map(
+    (name, i) =>
+      '<button data-page="' +
+      i +
+      '">' +
+      name +
+      (i === 0
+        ? ' <span class="num" aria-live="polite" id="total"></span>'
+        : "") +
+      "</button>",
+  )
+  .join("");
+$("filters").innerHTML = ["All sources", "Likes", "Bookmarks"]
+  .map(
+    (name, i) =>
+      '<button aria-label="' +
+      name +
+      '" data-source="' +
+      i +
+      '">' +
+      icon(["grid", "heart", "bookmark"][i]) +
+      "</button>",
+  )
+  .join("");
+function updateTabs(count) {
+  Array.from($("nav").children).forEach((b, i) => {
+    b.classList.toggle("on", i === page);
+    if (i === page) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  const n = $("total");
+  if (n.textContent !== String(count)) {
+    if (n.textContent && !reduce.matches) {
+      n.classList.remove("changed");
+      void n.offsetWidth;
+      n.classList.add("changed");
+    }
+    n.textContent = count;
+  }
+}
+function updateSource() {
+  const index = sourceKeys.indexOf(source);
+  $("filters").style.setProperty("--index", index);
+  Array.from($("filters").children).forEach((b, i) => {
+    b.classList.toggle("on", i === index);
+    b.setAttribute("aria-pressed", String(i === index));
+  });
+}
+
+const esc = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const date = (v) =>
+  v && !v.startsWith("0001")
+    ? new Date(v).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "No full refresh yet";
+const title = (v) =>
+  v === "indexed"
+    ? "Link only"
+    : v.charAt(0).toUpperCase() + v.slice(1).replaceAll("-", " ");
+const nameOf = (r) =>
+  (r.Kind === "animated_gif" ? "GIF" : title(r.Kind || "post")) +
+  " · " +
+  r.ID.slice(-6).toUpperCase();
+const from = (s) =>
+  (s.includes("likes") ? icon("heart") + " Like " : "") +
+  (s.includes("bookmarks") ? icon("bookmark") + " Bookmark" : "");
+const badge = (r) =>
+  `<span class="pill ${esc(r.State)}">${esc(title(r.State))}</span>`;
+let notice;
+function notify(msg) {
+  clearTimeout(notice);
+  $("toast").textContent = msg;
+  notice = setTimeout(() => ($("toast").textContent = ""), 5500);
+}
+
+async function api(Op, params = {}) {
+  const res = await fetch("api", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Fizz-Tab": sessionStorage.tab || "",
+    },
+    body: JSON.stringify({ Op, ...params }),
+  });
+  if (!res.ok) {
+    if (res.status === 401 && snap) {
+      sessionStorage.removeItem("tab");
+      location.reload();
+    }
+    throw new Error((await res.text()).trim());
+  }
+  return res.json();
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  const surface = $("dialog").open ? $("dialog") : document.body;
+  surface.inert = true;
+  try {
+    await fn();
+  } catch (e) {
+    if (snap) notify(e.message);
+    else $("status").textContent = e.message;
+  } finally {
+    surface.inert = false;
+    busy = false;
+  }
+}
+async function pair() {
+  const result = await api("pair");
+  sessionStorage.tab = result.key;
+  $("code").textContent =
+    "~/code/personal/fizz/local/fizz admin ui " + result.code;
+  $("status").textContent = "";
+}
+let expiry;
+async function load() {
+  snap = await api("read");
+  clearTimeout(expiry);
+  expiry = setTimeout(
+    () => {
+      sessionStorage.removeItem("tab");
+      location.reload();
+    },
+    Math.max(0, Date.parse(snap.Expires) - Date.now()),
+  );
+  $("pair").hidden = true;
+  $("app").hidden = $("nav").hidden = false;
+  $("sync").textContent =
+    "Last full check · " +
+    date(snap.Refreshed) +
+    " · Daily checks " +
+    (snap.Scheduled ? "on" : "off");
+  render();
+}
+const print = `<svg class="print" aria-hidden="true" viewBox="0 0 440 240" preserveAspectRatio="xMidYMid slice">
+<circle cx="113" cy="82" r="42" fill="var(--accent)"/>
+<g fill="none" stroke="currentColor" stroke-width="1.6">
+${Array.from({ length: 29 }, (_, i) => `<path transform="translate(0 ${i * 5})" d="M-6 114Q74 50 184 133T371 111Q411 75 449 83"/>`).join("")}
+</g></svg>`;
+const count = (rows) => new Set(rows.map((r) => r.Post)).size;
+let limit = 50;
+function render() {
+  const rows = snap.History.Rows || [],
+    queue = rows.filter((r) => snap.Queued[r.ID]),
+    current = rows.filter((r) => r.CurrentSources);
+  const all = [queue, current, rows][page];
+  updateTabs(queue.length);
+  updateSource();
+  $("heading").textContent = [
+    "Review queue",
+    "Current posts",
+    "Import history",
+  ][page];
+  $("intro").textContent = [
+    `${queue.length} item${queue.length === 1 ? "" : "s"} to check · ${queue.filter((r) => r.State === "review").length} awaiting a label`,
+    `${count(current)} posts · ${count(current.filter((r) => r.CurrentSources.includes("likes")))} likes · ${count(current.filter((r) => r.CurrentSources.includes("bookmarks")))} bookmarks`,
+    `${count(rows)} posts · ${rows.length} entries, including past likes and bookmarks`,
+  ][page];
+  $("refresh").innerHTML = icon("refresh") + "Refresh <span>links</span>";
+  const statuses = ["", ...new Set(all.map((r) => r.State).sort())];
+  if (page === 2) statuses.push("inactive");
+  if (!statuses.includes(state)) state = "";
+  $("filter").innerHTML = statuses
+    .map(
+      (v) =>
+        `<option value="${esc(v)}" ${v === state ? "selected" : ""}>${esc(title(v) || "All statuses")}</option>`,
+    )
+    .join("");
+  const sources = (r) => (page === 2 ? r.Sources : r.CurrentSources);
+  const list = all.filter(
+    (r) =>
+      sources(r).includes(source) &&
+      (!state ||
+        (state === "inactive" ? !r.CurrentSources : r.State === state)),
+  );
+  selected = list.slice(0, limit).find((r) => r.ID === selected?.ID) || list[0];
+  $("rows").innerHTML =
+    list
+      .slice(0, limit)
+      .map(
+        (r) =>
+          `<button class="entry ${selected === r ? "selected" : ""}" aria-pressed="${selected === r}" data-id="${esc(r.ID)}"><span class="thumb">${print}${icon("lock")}</span><span><b>${esc(nameOf(r))}</b><span class="meta">${from(sources(r))} ${!r.CurrentSources ? " · Past" : ""}</span></span>${badge(r)}</button>`,
+      )
+      .join("") ||
+    `<div class="empty"><h3>${source || state ? "No matching items" : "Nothing here yet"}</h3><button class="text" data-page="${source || state ? page : 2}">${source || state ? "Clear filters" : "View history"}</button></div>`;
+  if (list.length > limit)
+    $("rows").insertAdjacentHTML(
+      "beforeend",
+      `<button class="text" id="more">Show more · ${list.length - limit} left</button>`,
+    );
+  if (!selected) $("board").classList.remove("open");
+  detail(selected);
+}
+function operations(r) {
+  if (!r.CurrentSources) return "";
+  const action = (op, text, style = "primary") =>
+    `<button class="${style}" data-action="${op}">${text}</button>`;
+  if (r.State === "skipped") return action("reopen", "Reopen", "text");
+  if (!snap.Queued[r.ID]) return "";
+  let buttons = "";
+  if (r.State === "review")
+    buttons = `<div class="choices">${["SFW", "NSFW"].map((l) => `<button data-action="resolve" data-label="${l}">Label ${l} ${icon("arrow")}</button>`).join("")}</div>`;
+  if (r.State === "indexed") buttons = action("inspect", "Inspect link");
+  if (["pending", "ready"].includes(r.State))
+    buttons =
+      (r.State === "pending" ? action("assess", "Assess only", "") : "") +
+      action("import", "Import to Immich");
+  if (
+    r.State === "failed" ||
+    (r.State === "attention" && r.Reason === "check-destination")
+  )
+    buttons = action("retry", "Review retry");
+  return `<div class="actions">${buttons}</div><div class="subactions">${!r.Destination && r.State !== "attention" ? action("skip", "Skip item", "text") : ""}<span class="footnote">${icon("lock")} Confirmation required</span></div>`;
+}
+function detail(r) {
+  if (!r) {
+    $("detail").innerHTML =
+      '<div class="empty">Select an entry to see its details.</div>';
+    return;
+  }
+  const review = r.State === "review";
+  const hints = {
+    review:
+      "Choose a tag, then confirm the download and import to your Immich library.",
+    pending: "Assess locally or import if classification succeeds.",
+    indexed:
+      "Inspect the link to check for attachments without downloading media.",
+    ready: "Confirm to download and save the tagged original to Immich.",
+  };
+  const score =
+    r.Risk != null ? "NSFW score " + (100 * r.Risk).toFixed(1) + "%" : "";
+  $("detail").innerHTML =
+    seal +
+    `<button class="text close" id="back">${icon("back")} Back to list</button>
+ <div class="hero">${print}${/^[0-9]+$/.test(r.Post) ? `<a class="reveal" href="https://x.com/i/status/${r.Post}" target="_blank" rel="noopener noreferrer">Open on X ↗</a>` : ""}</div>
+ <div class="spread"><h2>${esc(nameOf(r))}</h2>${badge(r)}</div>
+ <div class="meta">${from(r.CurrentSources || r.Sources)} · ${r.CurrentSources ? "Preview off" : "Past source"} ${r.Label && r.Label !== "review" ? " · " + esc(r.Label) : ""}</div>
+ <div class="rule"></div><div class="spread" style="margin:0"><h3>${review && r.CurrentSources ? "Choose a label" : "Import details"}</h3><span class="score">${score}</span></div>
+ <p class="hint">${esc((r.CurrentSources && hints[r.State]) || r.Reason || title(r.State))}</p>
+ ${operations(r)}
+ <details id="activity"><summary>Activity</summary><div id="events"></div></details>`;
+  $("activity").ontoggle = async (e) => {
+    if (!e.target.open) return;
+    const el = $("events");
+    el.textContent = "Loading…";
+    try {
+      const detail = await api("detail", { ID: r.ID });
+      el.innerHTML =
+        `<p class="hint">Fizz ID ${esc(r.ID)} · Attempts ${detail.Attempts}</p>` +
+        (detail.Events || [])
+          .slice()
+          .reverse()
+          .map(
+            (v) =>
+              `<p class="hint"><b>${esc(title(v.State))}</b> · ${date(v.At)}<br>${esc(v.Reason)}</p>`,
+          )
+          .join("");
+    } catch (error) {
+      el.textContent = error.message;
+    }
+  };
+}
+
+async function prepare(Action, Label = "") {
+  const r = Action === "refresh" ? null : selected;
+  const transfer =
+    "Download this attachment, classify it locally and save the eligible original with its tag to your Immich library. This can include NSFW media.";
+  const assess =
+    "Download this attachment for local classification only. No import.";
+  const inspect =
+    "Read attachment metadata from X for this post. No media download.";
+  const [cta, description] = {
+    refresh: [
+      "Refresh links",
+      "Read your likes and bookmarks from X. Update the current list and queue while keeping history. No media downloads.",
+    ],
+    inspect: ["Inspect link", inspect],
+    assess: ["Download & assess", assess],
+    import: ["Download & import", transfer],
+    resolve: [
+      "Import as " + Label,
+      "Download and import this attachment to Immich with your manual " +
+        Label +
+        " tag, overriding the classifier.",
+    ],
+    retry: [
+      "Retry",
+      !r?.Key
+        ? inspect
+        : r.Action === "assess"
+          ? assess
+          : "Check any previous copy and retry tagging or import. " +
+            transfer +
+            (r.Override ? " Keep your " + r.Override + " override." : ""),
+    ],
+    skip: [
+      "Skip item",
+      "Remove this item from the queue and keep its history. You can reopen it while it is current.",
+    ],
+    reopen: [
+      "Reopen item",
+      "Return this item to the queue without downloading anything.",
+    ],
+  }[Action];
+  const paid = !["skip", "reopen"].includes(Action);
+  const media = paid && r?.Key;
+  const result = await api("prepare", {
+    Action,
+    Label,
+    ID: r?.ID || "",
+    Revision: r ? snap.Revisions[r.ID] : "",
+  });
+  ticket = result.ticket;
+  $("prompt").textContent = cta + "?";
+  $("explain").textContent =
+    (r ? nameOf(r) + "\n" : "") +
+    description +
+    (media
+      ? "\n\nConfirm only if you have permission to copy and retain this media."
+      : "") +
+    (paid
+      ? `\n\nMay use X credits. Local reservations $${(snap.Reserved / 100).toFixed(2)} of $10 this month · ${snap.Pages} of 500 requests today.`
+      : "");
+  $("yes").textContent = cta;
+  $("dialog").showModal();
+  $("cancel").focus();
+}
+function reset() {
+  selected = null;
+  limit = 50;
+  $("board").classList.remove("open");
+  $("rows").scrollTop = 0;
+  render();
+  entrance($("board"));
+}
+$("type").onchange = (e) =>
+  (document.body.dataset.font = localStorage.type = e.target.value);
+$("filter").onchange = (e) => {
+  state = e.target.value;
+  reset();
+};
+$("dialog").onclose = () => (ticket = null);
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("button");
+  if (!button || busy) return;
+  const d = button.dataset;
+  if (d.palette) {
+    localStorage.palette = d.palette;
+    palette(+d.palette);
+    return;
+  }
+  if (d.page) {
+    page = +d.page;
+    source = state = "";
+    reset();
+    return;
+  }
+  if (d.source) {
+    source = sourceKeys[+d.source];
+    reset();
+    return;
+  }
+  if (d.id) {
+    selected = snap.History.Rows.find((r) => r.ID === d.id);
+    $("board").classList.add("open");
+    render();
+    entrance($("detail"));
+    if (innerWidth <= 760) {
+      scrollTo(0, 0);
+      $("back").focus({ preventScroll: true });
+    } else $("rows").querySelector(".selected").focus({ preventScroll: true });
+    return;
+  }
+  if (d.action) return run(() => prepare(d.action, d.label));
+  switch (button.id) {
+    case "more":
+      limit += 50;
+      render();
+      break;
+    case "back":
+      $("board").classList.remove("open");
+      $("rows").querySelector(".selected")?.focus();
+      break;
+    case "refresh":
+      run(() => prepare("refresh"));
+      break;
+    case "reload":
+    case "connect":
+      run(load);
+      break;
+    case "renew":
+      run(pair);
+      break;
+    case "lock":
+      run(async () => {
+        try {
+          await api("lock");
+        } finally {
+          sessionStorage.removeItem("tab");
+          location.reload();
+        }
+      });
+      break;
+    case "cancel":
+      $("dialog").close();
+      break;
+    case "yes":
+      run(async () => {
+        const Ticket = ticket;
+        $("dialog").close();
+        document.body.inert = true;
+        notify("Working…");
+        try {
+          const result = await api("confirm", { Ticket });
+          notify(result.message || "Saved. Check history for the outcome.");
+        } finally {
+          document.body.inert = false;
+          $("board").classList.remove("open");
+          await load();
+        }
+      });
+      break;
+  }
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+run(async () => {
+  if (!sessionStorage.tab) return pair();
+  try {
+    await load();
+  } catch (e) {
+    if (!snap) await pair();
+    throw e;
+  }
+});

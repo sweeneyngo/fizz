@@ -53,6 +53,7 @@ Private X links
   x more --source likes|bookmarks      read the next ten
   x list [--source likes|bookmarks]    list private post links
 X import history (Mac admin)
+  ui CODE                         pair the local review UI at http://127.0.0.1:18787/ui/
   x refresh --confirm             replace membership from both feeds, keep history
   x current                       list current posts including completed ones
   x check-bookmarks --confirm     verify owner and default page (52 cents reserved)
@@ -155,6 +156,12 @@ func run(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		fmt.Println(usage)
 		return nil
+	}
+	if args[0] == "ui" {
+		if len(args) != 2 || os.Getenv("FIZZ_URL") != "http://127.0.0.1:18787" {
+			return errors.New("open http://127.0.0.1:18787/ui/ and run local/fizz admin ui CODE")
+		}
+		return request(Command{Op: "ui", ID: args[1]}, false, nil, nil)
 	}
 	if args[0] == "probe" {
 		return probe(args[1:])
