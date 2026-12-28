@@ -71,21 +71,28 @@ func main() {
 		log.Fatal("check restored owner database, key and public HTTPS origin")
 	}
 	defer h.Close()
+	team, aud, email := os.Getenv("FIZZ_ACCESS_TEAM"), os.Getenv("FIZZ_ACCESS_AUD"), os.Getenv("FIZZ_ACCESS_EMAIL")
+	access := team != "" || aud != "" || email != ""
+	if access && h.RequireAccess(team, aud, email) != nil {
+		log.Fatal("incomplete or invalid Access settings")
+	}
 	worker, e := classifier.Open(*model)
 	if e != nil {
 		log.Fatal("classifier unavailable")
 	}
 	defer worker.Close()
 	h.UseClassifier(worker)
-	if os.Mkdir("/tmp/fizz-owner", 0700) != nil {
-		log.Fatal("private pairing directory unavailable")
+	if !access {
+		if os.Mkdir("/tmp/fizz-owner", 0700) != nil {
+			log.Fatal("private pairing directory unavailable")
+		}
+		l, e := net.Listen("unix", socket)
+		if e != nil || os.Chmod(socket, 0600) != nil {
+			log.Fatal("cannot create private pairing socket")
+		}
+		defer l.Close()
+		go control(l, h)
 	}
-	l, e := net.Listen("unix", socket)
-	if e != nil || os.Chmod(socket, 0600) != nil {
-		log.Fatal("cannot create private pairing socket")
-	}
-	defer l.Close()
-	go control(l, h)
 	addr := "127.0.0.1:8787"
 	if os.Getenv("FIZZ_CONTAINER") == "1" {
 		addr = "0.0.0.0:8787"

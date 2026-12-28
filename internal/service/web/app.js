@@ -224,6 +224,7 @@ function notify(msg) {
   notice = setTimeout(() => ($("toast").textContent = ""), 5500);
 }
 
+const access = document.documentElement.hasAttribute("data-access");
 const tabKey = location.pathname === "/ui/" ? "tab" : "fizz.review.tab";
 async function api(Op, params = {}) {
   const res = await fetch("api", {
@@ -265,7 +266,9 @@ async function run(fn) {
   try {
     await fn();
   } catch (e) {
-    if (snap) notify(e.message);
+    if (access && !snap) {
+      $("status").textContent = "Couldn’t open Fizz. Reload to sign in again.";
+    } else if (snap) notify(e.message);
     else if (
       e instanceof TypeError ||
       e instanceof SyntaxError ||
@@ -739,7 +742,8 @@ document.addEventListener("keydown", (e) => {
         await api("lock");
       } finally {
         sessionStorage.removeItem(tabKey);
-        location.reload();
+        if (access) location.replace("/cdn-cgi/access/logout");
+        else location.reload();
       }
     });
   }
@@ -749,6 +753,10 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
 run(async () => {
+  if (access) {
+    $("status").textContent = "Opening Fizz…";
+    return load();
+  }
   if (!sessionStorage[tabKey]) return pair();
   try {
     await load();

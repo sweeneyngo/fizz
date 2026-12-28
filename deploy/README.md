@@ -8,7 +8,15 @@ Set FIZZ_PUBLIC_URL=http://127.0.0.1:18788/fizz/ and keep the default Compose po
 
 On your computer, run `ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:18788:127.0.0.1:18788 user@server`. Keep that shell open, change into the deploy directory there, then visit http://127.0.0.1:18788/fizz/ in a browser on your computer. Run the pairing command shown in that tab in the SSH shell. Lock with Shift+Escape before exiting SSH.
 
-## Network and authentication for HTTPS
+## Cloudflare Access for one owner
+
+Use a dedicated HTTPS hostname. Protect the entire hostname with one Access application and an exact owner email policy before routing any traffic. Serve the UI and API together through an outbound Cloudflare Tunnel to the Fizz service. Preserve Host, Origin and Cf-Access-Jwt-Assertion. Disable caching and request logging. Do not put the tunnel token in Compose, arguments or source control. Mount a private token file only in the connector.
+
+Set FIZZ_PUBLIC_URL to the exact HTTPS URL. In the private deployment environment, set FIZZ_ACCESS_TEAM to the team slug, FIZZ_ACCESS_AUD to the 64-character application audience and FIZZ_ACCESS_EMAIL to the single allowed address. Partial settings prevent startup. With all three set, the server validates the signed application token on every request. Shell pairing is disabled. Each signed session has its own confirmation ticket. Current thumbnails may load automatically within X limits. Full previews and imports still need confirmation. Shift+Escape opens Cloudflare logout.
+
+Check that anonymous visitors reach Access, direct requests without a signed token return 401 and the allowed owner can open Usage on a second device without pairing. Never run another container against the same database during cutover. To revert, stop the connector before switching back to the loopback configuration.
+
+## Manual pairing for HTTPS
 
 Set FIZZ_PUBLIC_URL to the exact HTTPS origin or that origin followed by /fizz/. Prefer an isolated hostname. Every script on a shared origin can potentially access the signed-in tab. Use a trusted TLS reverse proxy or tunnel, protect all routes with an owner-only access policy, preserve Host, Origin and the path, disable caching, and redact request headers, bodies and query strings from logs. Allow long responses for confirmed media requests. Never forward the Mac listener. The Compose port is loopback only.
 
