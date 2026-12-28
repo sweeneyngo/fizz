@@ -3,9 +3,28 @@ import unittest
 from pathlib import Path
 
 import pages
+import publish
+from unittest.mock import patch
 
 
 class PagesTest(unittest.TestCase):
+    @patch("publish.subprocess.check_output", side_effect=["abc", ""])
+    @patch("publish.gh", side_effect=["abc", "sweeneyngo"])
+    @patch("pages.check", side_effect=SystemExit("blocked"))
+    def test_failed_probe_never_authorizes_release(self, check, gh, git):
+        with self.assertRaisesRegex(SystemExit, "blocked"):
+            publish.publish()
+        self.assertEqual(gh.call_count, 2)
+
+    @patch("publish.subprocess.check_output", side_effect=["abc", ""])
+    @patch("publish.gh", side_effect=["abc", "sweeneyngo", "", RuntimeError, ""])
+    @patch("pages.check")
+    def test_dispatch_failure_clears_authorization(self, check, gh, git):
+        with self.assertRaises(RuntimeError):
+            publish.publish()
+        check.assert_called_once()
+        gh.assert_called_with("variable", "delete", publish.FLAG, "-R", publish.REPO)
+
     def test_artifact(self):
         with tempfile.TemporaryDirectory() as temp:
             site = Path(temp) / "site"
