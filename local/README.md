@@ -31,6 +31,21 @@ FIZZ_TEST_LOCAL="$HOME/Library/Application Support/FizzLocal" go test -count=1 .
 
 This writes generated files, including one silent MP4 per owner, and checks previews and video responses through each test account. Videos sent by the test do not appear in the CLI queue. Status counts verified queue assets. The shared album count includes both owners and the extra video test. Repeated uploads of identical bytes reuse existing assets.
 
+## Clean Fizz recovery drill
+
+Start the dedicated local Immich instance and install the Mac model first. From this checkout, run these opt-in checks sequentially.
+
+```sh
+state="$HOME/Library/Application Support/FizzLocal"
+FIZZ_TEST_LOCAL="$state" FIZZ_MODEL_DIR="$state/model" go test -p 1 -count=1 ./internal/classifier ./internal/service -run 'Test(LocalImmich|LocalRecovery|LocalWorker|CorruptWeights|DestinationBinding)$' -v
+```
+
+The recovery test builds new CLI and server binaries. It reads the two local fixture accounts and copies the model, creates a temporary database and re-encrypts the fixture settings with a new key. It runs the generated source on a temporary loopback port with the live X and personal Immich routes disabled. It leaves generated assets in the local Artwork album. It never copies the installed database or CLI sessions.
+
+To rehearse recovery, the test stops the temporary server, backs up its database and encrypted configuration, and keeps the key separately. A fresh directory gets the model and restored files. The wrong key must fail. With the right key, issue new invites for both accounts before restarting to revoke restored sessions. Verify the two identities, artwork ownership, decisions, opt-out and duplicate handling. The test removes its temporary installations on exit.
+
+This covers recovery of Fizz against an existing local Immich instance. Protect the Immich database and original media separately. A Fizz backup cannot restore lost originals.
+
 ## Isolation
 
 The stack uses a dedicated VM, named Docker volumes and no Mac folder mounts. Database and cache ports stay private. Fizz runs through launchd on 127.0.0.1:18787. Its private state under ~/Library/Application Support/FizzLocal includes login sessions, a database password file, encrypted test credentials and the server key. Anyone who can read that whole directory can decrypt the credentials. Keep it private and outside Git. The Fizz database is bound to the destination and owner IDs. The uploader can read its account, assets, tags and albums, upload files, tag assets and add them to the album. It cannot delete assets. The bootstrap and preview tests use short-lived login sessions.

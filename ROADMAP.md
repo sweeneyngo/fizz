@@ -9,9 +9,9 @@ The goal is a CLI workflow for two people who control their own sources, review 
 | Area | Working today | Remaining release check |
 | --- | --- | --- |
 | Discovery | Read-only X access, manual membership refresh, review queue and permanent history | Confirm the intended use with X before expanding live access. Verify per-user limits and reconnect behavior on the release installation. |
-| Transfers | Individual approvals, direct personal imports, duplicate checks, retries and tag verification | Walk through overlapping sources, a partial failure, recovery and opt-out with two invited users against a shared test album. Use generated media. |
+| Transfers | Individual approvals, direct personal imports, duplicate checks, retries and tag verification | Passed with two local users, a shared test album, generated sources, partial failure, recovery and opt-out. |
 | Classification | Local CPU inference and manual decisions | Record limitations for sampled video and uncertain results. The benign benchmark cannot measure missed NSFW cases. |
-| Operations | Docker setup, restart checks and a backup restore in the offline walkthrough | Restore a fresh installation with its keys and verify account isolation, retained decisions and retry behavior. |
+| Operations | Docker setup, restart checks and a backup restore in the offline walkthrough | Clean Fizz restore passed against local Immich, including wrong-key rejection, session rotation and retained decisions. Verify backups separately on any deployment host. |
 | Source changes | Owner checks can flag changed sources and destinations | Exercise the response to unavailable sources and revoked access. Keep destructive actions disabled for live accounts. |
 
 ## After V0

@@ -40,6 +40,26 @@ func TestDestinationBinding(t *testing.T) {
 	}
 }
 
+// Fail only the second file's readback after its real upload returns.
+type interruptedRead struct {
+	providers.Destination
+	second string
+}
+
+func (d *interruptedRead) Upload(owner string, data []byte) (string, error) {
+	id, e := d.Destination.Upload(owner, data)
+	if providers.Sum(data) == providers.Sum(providers.Fixture("sunrise")) {
+		d.second = id
+	}
+	return id, e
+}
+func (d *interruptedRead) Get(id string) (providers.Asset, bool) {
+	if id == d.second {
+		return providers.Asset{}, false
+	}
+	return d.Destination.Get(id)
+}
+
 // This test requires explicit opt-in and only uses the dedicated localhost
 // deployment. It leaves the generated media in the test album.
 func TestLocalImmich(t *testing.T) {
@@ -91,7 +111,19 @@ func TestLocalImmich(t *testing.T) {
 		if e = u.run(u.Queue["101"], u.remote); e != nil || u.Uploads != 1 {
 			t.Fatal("retry must reuse upload", e)
 		}
-		if e = u.run(u.Queue["107"], u.remote); e != nil {
+		fault := &interruptedRead{Destination: u.remote}
+		if u.run(u.Queue["107"], fault) == nil || fault.second == "" || !u.Queue["107"].Files[0].Verified || u.Queue["107"].Files[1].Verified {
+			t.Fatal("partial transfer not retained")
+		}
+		before := u.Uploads
+		snapshot, err := json.Marshal(u)
+		var retry Account
+		if err != nil || json.Unmarshal(snapshot, &retry) != nil {
+			t.Fatal("restore partial transfer")
+		}
+		u = &retry
+		u.remote = cfg.Destination(name, &u.Uploads, u.Hashes)
+		if e = u.run(u.Queue["107"], u.remote); e != nil || u.Uploads != before {
 			t.Fatal("album transfer", e)
 		}
 		files := u.Queue["107"].Files
