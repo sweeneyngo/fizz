@@ -3,6 +3,7 @@ package classifier
 import (
 	"github.com/sweeneyngo/fizz/internal/domain"
 	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ func TestDecision(t *testing.T) {
 		{0, domain.Safe}, {.05, domain.Safe}, {.051, domain.Review}, {.89, domain.Review}, {.9, domain.Sensitive}, {1, domain.Sensitive},
 	} {
 		r, e := decision(tc.p)
-		if e != nil || r.Label != tc.l {
+		if e != nil || r.Label != tc.l || r.Risk == nil || *r.Risk != tc.p || r.Confidence != math.Max(tc.p, 1-tc.p) {
 			t.Fatal(tc.p)
 		}
 	}
@@ -93,4 +94,47 @@ func TestCorruptWeights(t *testing.T) {
 	if e == nil {
 		t.Fatal("corrupt weights loaded")
 	}
+}
+
+// Synthetic scenes check repeatability and preprocessing, not model accuracy.
+func TestBenignScenes(t *testing.T) {
+	dir := os.Getenv("FIZZ_MODEL_DIR")
+	if dir == "" {
+		t.Skip("model not installed")
+	}
+	w, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	counts := map[domain.Label]int{}
+	for _, size := range []image.Point{{96, 192}, {224, 224}, {320, 180}} {
+		for _, alpha := range []uint8{255, 128} {
+			for _, light := range []uint8{60, 160, 220} {
+				im := image.NewNRGBA(image.Rect(0, 0, size.X, size.Y))
+				for y := 0; y < size.Y; y++ {
+					for x := 0; x < size.X; x++ {
+						c := color.NRGBA{light / 2, light, 220, alpha}
+						if y > size.Y/2+(x%32)/2 {
+							c = color.NRGBA{25, light, 55, alpha}
+						}
+						if dx, dy := x-size.X/3, y-size.Y/4; dx*dx+dy*dy < 225 {
+							c = color.NRGBA{255, 220, 85, alpha}
+						}
+						im.SetNRGBA(x, y, c)
+					}
+				}
+				a, e := w.Predict(im)
+				if e != nil || a.Risk == nil || a.Model != Version {
+					t.Fatal("prediction", e)
+				}
+				b, e := w.Predict(im)
+				if e != nil || b.Risk == nil || a.Label != b.Label || math.Abs(*a.Risk-*b.Risk) > 1e-6 {
+					t.Fatal("inconsistent repeat", e)
+				}
+				counts[a.Label]++
+			}
+		}
+	}
+	t.Logf("18 synthetic landscapes, two passes each: %v", counts)
 }

@@ -1,8 +1,8 @@
 # Fizz
 
-Review your X likes and bookmarks in a terminal or a local browser. Choose which photos and videos to save to Immich, then check what was imported, skipped or left for review.
+Review your X likes and bookmarks in a private web app or from the CLI. Choose which photos and videos to save to Immich, then check what was imported, skipped or left for review.
 
-[Quick start](#quick-start) · [Mac setup](local/README.md) · [Runbook](RUNBOOK.md) · [Roadmap](ROADMAP.md)
+[Hosted app](#hosted-app) · [Quick start](#quick-start) · [Mac setup](local/README.md) · [Runbook](RUNBOOK.md) · [Roadmap](ROADMAP.md)
 
 ## How it works
 
@@ -11,6 +11,18 @@ Review your X likes and bookmarks in a terminal or a local browser. Choose which
 3. **Check the result.** A local CPU model suggests SFW or NSFW. Uncertain results wait for review. Fizz verifies the uploaded file and its Immich tag before marking the import complete.
 
 The queue shows work still to do. History keeps past decisions and verified imports, even when a post leaves the queue. Refreshing links never deletes an Immich copy or changes your X account.
+
+## Hosted app
+
+Open your protected Fizz address in a browser and sign in through Cloudflare Access. In this mode Fizz runs on the server. You can close Terminal and turn off the setup computer. SSH is for maintenance. The [server guide](deploy/README.md) covers deployment, backup and recovery.
+
+- **Queue** opens one item at a time. Use the arrows or switch to List for source and status filters. **Current** includes completed decisions. **History** also includes past sources.
+- **Open on X** takes you to the original. Visible thumbnails may load automatically and can be sensitive. **Preview** asks before fetching the full file. Closing a preview releases the browser copy.
+- **SFW** and **NSFW** open an import confirmation for that label. Confirming can put the original in your Immich timeline, including sound and metadata. **Skip** keeps the decision in History. Reopen a skipped item while it is current. Use the ellipsis for Details and Activity.
+- **Usage** compares local estimates with an actual monthly total you enter. Open the hosted URL with `#usage` to avoid thumbnail requests. Web reads have local ceilings of $10 per UTC month and 500 requests per UTC day. These limits track estimates, not the provider invoice.
+- The owner server runs no scheduled discovery or imports. Refresh links manually. A failed or incomplete refresh cannot establish that a post is gone. Source changes and takedown requests still need prompt attention.
+
+Verify the approved X use case and your rights to the selected media before transferring it. Keep the old Mac service stopped after moving to the server. Never run two copies against the same connected account.
 
 ## Local review on Mac
 
@@ -77,6 +89,6 @@ Use `x current` to see all current outcomes, including completed imports. In the
 
 ## Project status
 
-Fizz is a **V0 CLI preview** built with Go and SQLite. Live connections are for one operator on a trusted Mac. Shared X imports and automatic source cleanup remain disabled. Keep the database, encryption key and CLI output private.
+Fizz is a **single-owner V0 pilot** built with Go and SQLite. The hosted app and the Mac workflow are alternative installations. The two-user walkthrough uses generated sources. Shared X imports and automatic source cleanup remain disabled. Keep the database, encryption key and CLI output private.
 
 See the [acceptance record and classifier benchmarks](GATES.md) for tested behavior and known limitations. The [roadmap](ROADMAP.md) tracks the remaining release checks.
