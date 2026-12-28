@@ -17,6 +17,9 @@ func TestPersonalDestination(t *testing.T) {
 	data := picture(100)
 	sum := sha1.Sum(data)
 	created, placed, requests := 0, false, 0
+	tagged := false
+	uploads := 0
+	failTag := true
 	transport := xTransport(func(r *http.Request) (int, string) {
 		requests++
 		if r.URL.Host != "test.invalid" {
@@ -31,16 +34,29 @@ func TestPersonalDestination(t *testing.T) {
 		case "GET /api/users/me":
 			return 200, `{"id":"owner"}`
 		case "GET /api/api-keys/me":
-			return 200, `{"permissions":["user.read","album.read","album.create","albumAsset.create","asset.read","asset.upload"]}`
+			return 200, `{"permissions":["user.read","album.read","album.create","albumAsset.create","asset.read","asset.upload","tag.read","tag.asset","tag.create"]}`
 		case "POST /api/albums":
 			created++
 			fallthrough
 		case "GET /api/albums/target":
 			return 200, `{"id":"target","albumName":"Fizz Test","shared":false,"hasSharedLink":false,"albumUsers":[{"role":"owner","user":{"id":"owner"}}]}`
+		case "GET /api/tags":
+			return 200, `[{"id":"safe","value":"SFW"}]`
+		case "PUT /api/tags/safe/assets":
+			if failTag {
+				return 503, ""
+			}
+			tagged = true
+			return 200, `[{"id":"asset","success":true}]`
 		case "POST /api/assets":
+			uploads++
 			return 201, `{"id":"asset","status":"created"}`
 		case "GET /api/assets/asset":
-			return 200, `{"id":"asset","ownerId":"owner","type":"IMAGE","isOffline":false,"isTrashed":false,"checksum":"` + base64.StdEncoding.EncodeToString(sum[:]) + `"}`
+			tags := "[]"
+			if tagged {
+				tags = `[{"id":"safe","value":"SFW"}]`
+			}
+			return 200, `{"tags":` + tags + `,"id":"asset","ownerId":"owner","type":"IMAGE","isOffline":false,"isTrashed":false,"checksum":"` + base64.StdEncoding.EncodeToString(sum[:]) + `"}`
 		case "PUT /api/albums/target/assets":
 			placed = true
 			return 200, `[{"id":"asset","success":true}]`
@@ -103,7 +119,18 @@ func TestPersonalDestination(t *testing.T) {
 	send := Command{Op: "personal", Value: "upload", ID: staged.ID, Confirm: true}
 	run("admin", send, false)
 	run("admin", Command{Op: "label", ID: staged.ID, Value: "SFW"}, true)
-	run("admin", send, true)
+	run("admin", Command{Op: "personal", Value: "tags", Enabled: true, Confirm: true}, true)
+	run("admin", send, false)
+	if !placed || tagged {
+		t.Fatal("expected a failed tag after placement")
+	}
+	s.Close()
+	s = boot()
+	failTag = false
+	run("admin", Command{Op: "personal", Value: "tag", ID: staged.ID, Confirm: true}, true)
+	if !tagged || uploads != 1 {
+		t.Fatal("retry must not re-upload")
+	}
 	run("admin", send, false)
 	if !placed || created != 1 {
 		t.Fatal("album state")

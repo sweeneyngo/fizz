@@ -67,28 +67,8 @@ func (p *Personal) Create(c *Client) error {
 	if e := p.identity(c); e != nil {
 		return e
 	}
-	var key struct{ Permissions []string }
-	if p.get(c, "/api-keys/me", &key) != nil {
-		return errors.New("cannot verify API key permissions")
-	}
-	required := []string{"user.read", "album.create", "album.read", "albumAsset.create", "asset.upload", "asset.read"}
-	for _, perm := range key.Permissions {
-		if !slices.Contains(required, perm) {
-			reason := "extra permissions enabled"
-			if perm == "all" {
-				reason = "full access enabled"
-			}
-			return fmt.Errorf("Immich key has %s. Edit the key, clear Select all, then select only %s and save", reason, strings.Join(required, ", "))
-		}
-	}
-	var missing []string
-	for _, perm := range required {
-		if !slices.Contains(key.Permissions, perm) {
-			missing = append(missing, perm)
-		}
-	}
-	if len(missing) > 0 {
-		return fmt.Errorf("missing Immich permissions %s", strings.Join(missing, ", "))
+	if e := p.Permissions(c, false); e != nil {
+		return e
 	}
 	body, _ := json.Marshal(map[string]string{"albumName": PersonalName})
 	var a personalAlbum
@@ -130,6 +110,13 @@ func (p *Personal) member(c *Client, asset string) (bool, error) {
 // Never place an existing library duplicate outside the dedicated album.
 // An interrupted upload can be resumed only with its recorded asset ID.
 func (p *Personal) Send(c *Client, data []byte, asset *string) error {
+	return p.send(c, data, asset, nil)
+}
+func (p *Personal) SendReviewed(c *Client, data []byte, asset *string, created *bool) error {
+	*created = *asset != ""
+	return p.send(c, data, asset, created)
+}
+func (p *Personal) send(c *Client, data []byte, asset *string, created *bool) error {
 	if len(data) == 0 || len(data) > domain.MaxImport {
 		return ErrProvider
 	}
@@ -155,6 +142,9 @@ func (p *Personal) Send(c *Client, data []byte, asset *string) error {
 		switch r.Status {
 		case "created":
 			fresh = true
+			if created != nil {
+				*created = true
+			}
 			*asset = r.ID
 		case "duplicate":
 			duplicate = true
@@ -209,4 +199,35 @@ func (p *Personal) Send(c *Client, data []byte, asset *string) error {
 		}
 	}
 	return errors.New("album membership unverified, retry")
+}
+
+func (p *Personal) Permissions(c *Client, tags bool) error {
+	var key struct{ Permissions []string }
+	if p.get(c, "/api-keys/me", &key) != nil {
+		return errors.New("cannot verify API key permissions")
+	}
+	required := []string{"user.read", "album.create", "album.read", "albumAsset.create", "asset.upload", "asset.read"}
+	optional := []string{"tag.read", "tag.create", "tag.asset", "asset.download"}
+	if tags {
+		required = append(required, optional[:3]...)
+	}
+	for _, perm := range key.Permissions {
+		if !slices.Contains(required, perm) && !slices.Contains(optional, perm) {
+			reason := "extra permissions enabled"
+			if perm == "all" {
+				reason = "full access enabled"
+			}
+			return fmt.Errorf("Immich key has %s. Edit the key, clear Select all, then select only %s and save", reason, strings.Join(required, ", "))
+		}
+	}
+	var missing []string
+	for _, perm := range required {
+		if !slices.Contains(key.Permissions, perm) {
+			missing = append(missing, perm)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing Immich permissions %s", strings.Join(missing, ", "))
+	}
+	return nil
 }

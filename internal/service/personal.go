@@ -1,6 +1,8 @@
 package service
 
 import (
+	"crypto/sha1"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +16,8 @@ import (
 type personalRecord struct {
 	Connection contracts.Personal
 	Pending    map[string]string
+	Tagging    bool
+	Checksums  map[string]string
 }
 
 const personalPurpose = "private-immich-v1"
@@ -67,12 +71,36 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 		return errors.New("run personal connect first")
 	}
 	switch c.Value {
+	case "tags":
+		if c.Enabled == c.Disabled {
+			return errors.New("choose --enabled or --disabled")
+		}
+		if c.Enabled {
+			if _, e := p.Check(api); e != nil {
+				return e
+			}
+			if e := p.Permissions(api, true); e != nil {
+				return e
+			}
+		}
+		r.Tagging = c.Enabled
+		save()
+		out.Message = fmt.Sprintf("Tag new personal uploads: %t", r.Tagging)
+	case "tag":
+		i := u.Queue[c.ID]
+		if i == nil || i.Owner != u.User || i.Import == nil || i.State != Complete || !i.Ready() || len(i.Files) != 1 || !i.Files[0].Verified || r.Checksums[i.Files[0].Asset] == "" {
+			return errors.New("select a verified Fizz-created upload")
+		}
+		if err := applyTag(p, api, &r, i); err != nil {
+			return err
+		}
+		out.Message = "Immich label verified"
 	case "connect", "status":
 		n, e := p.Check(api)
 		if e != nil {
 			return e
 		}
-		out.Message = fmt.Sprintf("Private Fizz Test album verified (%d assets) %s/albums/%s", n, p.Origin, p.Album)
+		out.Message = fmt.Sprintf("Private Fizz Test album verified (%d assets) %s/albums/%s", n, p.Origin, p.Album) + fmt.Sprintf("  tagging=%t", r.Tagging)
 	case "test", "upload":
 		var data []byte
 		var i *Item
@@ -92,7 +120,13 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 			r.Pending = map[string]string{}
 		}
 		asset := r.Pending[sum]
-		e := p.Send(api, data, &asset)
+		var created bool
+		if i != nil && r.Tagging {
+			if e := p.Permissions(api, true); e != nil {
+				return e
+			}
+		}
+		e := p.SendReviewed(api, data, &asset, &created)
 		if e != nil {
 			if asset != "" {
 				r.Pending[sum] = asset
@@ -111,13 +145,42 @@ func (s *Server) personalCommand(u *Account, c Command, out *Response) error {
 				return internal
 			}
 			i.URL = p.Origin + "/albums/" + p.Album
+			if created {
+				if r.Checksums == nil {
+					r.Checksums = map[string]string{}
+				}
+				digest := sha1.Sum(data)
+				r.Checksums[asset] = base64.StdEncoding.EncodeToString(digest[:])
+				save()
+			}
 			if e := u.drop(i); e != nil {
 				return e
+			}
+			if r.Tagging {
+				if !created {
+					out.Message = "Duplicate verified in Fizz Test. Existing tags left unchanged."
+					return nil
+				}
+				if err := applyTag(p, api, &r, i); err != nil {
+					return err
+				}
+				out.Message = fmt.Sprintf("Verified upload, private album and %s tag.", i.Files[0].Effective())
+				return nil
 			}
 		}
 		out.Message = "Original checksum and private Fizz Test membership verified."
 	default:
-		return errors.New("use personal connect, status, test, upload or disconnect")
+		return errors.New("use personal connect, status, test, upload, tags, tag or disconnect")
 	}
+	return nil
+}
+
+func applyTag(p *contracts.Personal, api *contracts.Client, r *personalRecord, i *Item) error {
+	f := i.Files[0]
+	if e := p.Tag(api, f.Asset, r.Checksums[f.Asset], f.Effective()); e != nil {
+		i.Error = "Upload complete. Retry personal tag " + i.ID + " --confirm. " + e.Error()
+		return errors.New(i.Error)
+	}
+	i.Error = ""
 	return nil
 }

@@ -34,6 +34,8 @@ const usage = `Fizz | private media review
 Personal Immich (Mac admin)
   personal connect https://HOST --confirm   create private Fizz Test album
   personal status                verify album privacy and owner
+  personal tags --enabled|--disabled --confirm  label new uploads
+  personal tag ID --confirm      verify or retry a Fizz upload label
   personal test --confirm        upload a generated PNG
   personal upload ID --confirm   send one reviewed manual import
   personal disconnect --confirm  forget key locally, keep remote files
@@ -79,7 +81,7 @@ func parse(args []string) (c Command, j bool, e error) {
 		c.Value = take()
 		if c.Value == "connect" {
 			c.Source = take()
-		} else if c.Value == "upload" {
+		} else if c.Value == "upload" || c.Value == "tag" {
 			c.ID = take()
 		}
 	case "simulate":
