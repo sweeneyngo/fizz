@@ -2,7 +2,13 @@
 
 The host image runs the Fizz review UI, the local classifier and the existing manual actions. It starts no scheduler, exposes no CLI endpoint and cannot enable a schedule. Only use a restored owner database. The Mac test instance and the hosted instance must not both operate on a connected account.
 
-## Network and authentication
+## Server-local use over SSH
+
+Set FIZZ_PUBLIC_URL=http://127.0.0.1:18788/fizz/ and keep the default Compose port bound to server loopback. This is the only supported HTTP URL. Never expose the listener on a LAN interface or publish it through a proxy in this mode. No Pages or Cloudflare connection is needed.
+
+On your computer, run `ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:18788:127.0.0.1:18788 user@server`. Keep that shell open, change into the deploy directory there, then visit http://127.0.0.1:18788/fizz/ in a browser on your computer. Run the pairing command shown in that tab in the SSH shell. Lock with Shift+Escape before exiting SSH.
+
+## Network and authentication for HTTPS
 
 Set FIZZ_PUBLIC_URL to the exact HTTPS origin or that origin followed by /fizz/. Prefer an isolated hostname. Every script on a shared origin can potentially access the signed-in tab. Use a trusted TLS reverse proxy or tunnel, protect all routes with an owner-only access policy, preserve Host, Origin and the path, disable caching, and redact request headers, bodies and query strings from logs. Allow long responses for confirmed media requests. Never forward the Mac listener. The Compose port is loopback only.
 
