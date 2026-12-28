@@ -1,0 +1,22 @@
+#!/bin/sh
+# Build offline inference assets in a temporary directory using lockfile integrity.
+set -eu
+umask 077
+cd "$(dirname "$0")"
+state="$HOME/Library/Application Support/FizzLocal"
+mkdir -p "$state"
+tmp=$(mktemp -d "$state/build.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+cp package*.json *.cjs tfjs.LICENSE "$tmp/"
+(
+ cd "$tmp"
+ npm ci --ignore-scripts --no-fund --no-audit
+ mkdir out
+ node build.cjs out
+ test "$(node --permission --allow-fs-read="$tmp/out" out/worker.cjs </dev/null)" = READY
+)
+if [ -e "$state/model" ]; then mv "$state/model" "$tmp/previous"; fi
+mv "$tmp/out" "$state/model" || {
+ if [ -d "$tmp/previous" ]; then mv "$tmp/previous" "$state/model"; fi
+ exit 1
+}

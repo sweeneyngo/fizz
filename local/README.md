@@ -4,13 +4,13 @@ This mode writes generated test media to a dedicated Immich 4.0.1 instance at ht
 
 ## Run
 
-From the checkout, with Homebrew Colima, Docker CLI, docker-compose, Go 1.27.5 and Python 3 installed, run the following once.
+From the checkout, with Homebrew Colima, Docker CLI, docker-compose, Go 1.27.5, Python 3, Node.js and npm installed, run the following once.
 
 ```sh
 local/stack install
 local/stack status
 local/fizz admin list
-local/fizz member show 103
+local/fizz member show 107
 ```
 
 Use `local/stack stop` to stop Fizz and its VM. Use `local/stack start` after logout or reboot. Install rebuilds the binaries and restarts Fizz. It keeps existing sessions and settings. No login item is installed.
@@ -19,7 +19,9 @@ Open Immich with **fizz-admin@example.com** or **fizz-member@example.com**. Run 
 
 ## Exercise the integration
 
-Run `local/fizz admin approve 101` on a fresh queue, then approve 102 and 103. Repeat as member. Inspect results with `local/fizz admin show 103`. Each account should own one PNG and one GIF. The file on 102 reuses 101. The GIF tag comes from color rules on synthetic frames. Item 104 needs a manual label. Item 105 is link-only. Source cleanup stays off.
+Run `local/fizz admin sync` and `local/fizz admin show 107` to see MobileNetV2Mid scores on a generated landscape PNG and animated GIF. Approve a pending pair with `local/fizz admin approve 107`. Repeat as member. Existing approvals retain their original model and tags. On a fresh queue 101 and 102 share the same bytes. 105 is link-only. Cleanup stays off.
+
+The install script uses the npm lockfile to build a local CPU worker. Only the installed bundle and Node executable are needed for inference. Tested on Node 25.9 and npm 11.12. NSFWJS declares Node 22.13.0, so npm warns on the tested version. If the worker is unavailable, items need manual review. Reinstall after changing Node versions and sync again. Review with `local/fizz admin label 104 SFW --file 1` or use `NSFW` if appropriate. Labels alone never approve transfers.
 
 With FFmpeg installed, run the additional integration test against the dedicated instance.
 

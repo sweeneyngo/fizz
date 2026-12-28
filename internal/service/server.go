@@ -23,6 +23,7 @@ type Server struct {
 	db     *sql.DB
 	faults bool
 	local  *localimmich.Config
+	model  providers.Classifier
 }
 
 func Open(path string, faults bool) (*Server, error) {
@@ -38,7 +39,7 @@ func Open(path string, faults bool) (*Server, error) {
 		db.Close()
 		return nil, e
 	}
-	return &Server{db: db, faults: faults}, nil
+	return &Server{db: db, faults: faults, model: providers.Mock{}}, nil
 }
 
 // Bind once, preventing a fixture session or a replaced local identity from
@@ -80,6 +81,26 @@ func (s *Server) Bind(c *localimmich.Config) error {
 	}
 	s.local = c
 	return nil
+}
+func (s *Server) UseClassifier(c providers.Classifier) { s.model = c }
+func (s *Server) prepare(u *Account) {
+	u.Feed.Local = s.local != nil
+	u.active = s.model.Version()
+	for _, i := range u.Queue {
+		if i.State != Pending && i.State != Failed {
+			continue
+		}
+		for n, f := range i.Files {
+			if !f.Verified && !f.Override.Confirmed() && f.Model != u.active {
+				if i.State == Failed {
+					i.Move(Pending)
+					i.CleanupSources = nil
+					i.Error = "classifier changed, sync and review before approval"
+				}
+				i.Files[n].Result = Result{Label: Review, Model: u.active}
+			}
+		}
+	}
 }
 func (s *Server) Close() error { return s.db.Close() }
 func token() string            { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -206,6 +227,7 @@ func (s *Server) execute(tx *sql.Tx, actor string, c Command) (Response, error) 
 			}
 			u.remote = s.local.Destination(name, &u.Uploads, u.Hashes)
 		}
+		s.prepare(&u)
 		err := s.command(&u, actor, c, &out)
 		if !c.DryRun {
 			data, e = json.Marshal(u)
@@ -270,9 +292,10 @@ func (s *Server) tickUser(name string, now time.Time) error {
 		return nil
 	}
 	before, _ := json.Marshal(u)
+	s.prepare(&u)
 	u.reconcile()
 	if u.Poll && now.Sub(u.LastSync) >= time.Hour {
-		if e = u.discover(&u.Feed, providers.Mock{}); e != nil {
+		if e = u.discover(&u.Feed, s.model); e != nil {
 			return e
 		}
 	}

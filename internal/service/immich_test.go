@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sweeneyngo/fizz/internal/classifier"
 	. "github.com/sweeneyngo/fizz/internal/domain"
 	"github.com/sweeneyngo/fizz/internal/localimmich"
 	"github.com/sweeneyngo/fizz/internal/providers"
@@ -50,19 +51,26 @@ func TestLocalImmich(t *testing.T) {
 	if e != nil || cfg.Validate() != nil {
 		t.Fatal("local config unavailable")
 	}
+	model, e := classifier.Open(filepath.Join(dir, "model"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer model.Close()
 	seen := map[string]bool{}
 	for _, name := range []string{"admin", "member"} {
 		u := newAccount(name)
 		u.Immich = true
 		u.X = true
 		u.Sources["bookmarks"] = true
+		u.Sources["likes"] = true
+		u.Feed.Local = true
 		u.Album = providers.Album
 		u.Hashes = map[string]string{}
 		u.remote = cfg.Destination(name, &u.Uploads, u.Hashes)
 		if e = u.remote.Check(); e != nil {
 			t.Fatal("missing identity or album role", name)
 		}
-		if e = u.discover(&u.Feed, providers.Mock{}); e != nil {
+		if e = u.discover(&u.Feed, model); e != nil {
 			t.Fatal(e)
 		}
 		// Simulate a failed tag readback and reload the persisted queue.
@@ -83,15 +91,15 @@ func TestLocalImmich(t *testing.T) {
 		if e = u.run(u.Queue["101"], u.remote); e != nil || u.Uploads != 1 {
 			t.Fatal("retry must reuse upload", e)
 		}
-		if e = u.run(u.Queue["103"], u.remote); e != nil {
+		if e = u.run(u.Queue["107"], u.remote); e != nil {
 			t.Fatal("album transfer", e)
 		}
-		files := u.Queue["103"].Files
-		if files[0].Asset != u.Queue["101"].Files[0].Asset {
+		files := u.Queue["107"].Files
+		if e = u.run(u.Queue["102"], u.remote); e != nil || u.Queue["102"].Files[0].Asset != u.Queue["101"].Files[0].Asset {
 			t.Fatal("duplicate")
 		}
 		for _, f := range files {
-			if seen[f.Asset] || !valid(u.remote, u, f, true) {
+			if f.Model != classifier.Version || f.Label != Safe || seen[f.Asset] || !valid(u.remote, u, f, true) {
 				t.Fatal("owner, tag or membership mismatch")
 			}
 			seen[f.Asset] = true
@@ -103,7 +111,10 @@ func TestLocalImmich(t *testing.T) {
 		if e != nil {
 			t.Fatal("generate clip")
 		}
-		f := Attachment{MIME: "video/mp4", Checksum: providers.Sum(clip), Result: providers.ClassifyVideo(providers.Mock{}, clip, 8, 3*time.Second)}
+		f := Attachment{MIME: "video/mp4", Checksum: providers.Sum(clip), Result: providers.ClassifyVideo(model, clip, 8, 3*time.Second)}
+		if f.Model != classifier.Version || f.Label != Safe {
+			t.Fatal("unexpected video decision", f.Result)
+		}
 		if e = transferFile(u.remote, u, &f, clip); e != nil || !f.Verified || seen[f.Asset] {
 			t.Fatal("video verification", e)
 		}

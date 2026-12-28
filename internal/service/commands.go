@@ -101,6 +101,7 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 	case "config":
 		return setting(u, c)
 	case "status":
+		u.Classifier = u.active
 		u.Destination = "fixture"
 		if u.remote == nil {
 			u.Assets = len(u.Library.Assets)
@@ -125,7 +126,7 @@ func (s *Server) command(u *Account, actor string, c Command, out *Response) err
 			}
 			u.reconcile()
 			if c.Op != "reconcile" {
-				if e := u.discover(&u.Feed, providers.Mock{}); e != nil {
+				if e := u.discover(&u.Feed, s.model); e != nil {
 					return e
 				}
 			}

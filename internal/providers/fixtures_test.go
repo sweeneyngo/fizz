@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-type broken struct{}
+type broken struct{ Mock }
 
 func (broken) Predict(image.Image) (Result, error) {
 	return Result{Label: Safe}, errors.New("missing model")
@@ -37,5 +37,19 @@ func BenchmarkFixture(b *testing.B) {
 				Classify(Mock{}, data)
 			}
 		})
+	}
+}
+
+func TestFrameOrdering(t *testing.T) {
+	safe := Result{Label: Safe, Model: "v", Confidence: .99}
+	uncertain := Result{Label: Review, Model: "v", Confidence: .8}
+	high := Result{Label: Sensitive, Model: "v", Confidence: .96}
+	for _, tc := range []struct{ a, b, want Result }{
+		{safe, uncertain, uncertain}, {uncertain, safe, uncertain},
+		{safe, high, high}, {high, safe, high}, {uncertain, high, high}, {high, uncertain, high},
+	} {
+		if combine(tc.a, tc.b) != tc.want {
+			t.Fatal(tc)
+		}
 	}
 }

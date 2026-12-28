@@ -1,0 +1,26 @@
+#!/bin/sh
+# Reproduce the benign comparison in an isolated, temporary workspace on Apple Silicon.
+set -eu
+cd "$(dirname "$0")"
+base=$PWD
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp ../model/* "$tmp/"
+cp *.cjs samples.sh "$tmp/"
+cd "$tmp"
+sh samples.sh
+npm ci --ignore-scripts --no-fund --no-audit
+node fast.cjs MobileNetV2
+node fast.cjs MobileNetV2Mid
+mkdir pack
+node build.cjs pack
+cp pack/*.wasm pack/mobilenet_v2_mid.* .
+node optimized.cjs
+curl -fsSL https://huggingface.co/kasimtmc/nsfw-image-detection-384-onnx/resolve/8a2d1b7d93d38688c6f9a38767c16acd7de4280b/nsfw_vit_tiny_384_int8.onnx -o marqo.onnx
+curl -fsSL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-arm64-1.32.0.tgz -o ort.tgz
+echo '8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043  ort.tgz' | shasum -a 256 -c -
+tar xzf ort.tgz
+cp onnxruntime-osx-arm64-1.32.0/lib/libonnxruntime.1.32.0.dylib libonnxruntime.dylib
+cd "$base/marqo"
+go test -c -o "$tmp/bench"
+FIZZ_MODEL_DIR="$tmp" FIZZ_BENIGN_BATCH="$tmp/samples" /usr/bin/time -l "$tmp/bench" -test.run TestBatch -test.v

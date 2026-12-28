@@ -15,12 +15,14 @@ import (
 )
 
 type Classifier interface {
+	Version() string
 	Predict(image.Image) (Result, error)
 }
 type Mock struct{}
 
 const Version = "fixture-v1/t1"
 
+func (Mock) Version() string { return Version }
 func (Mock) Predict(im image.Image) (Result, error) {
 	r, g, b, _ := im.At(0, 0).RGBA()
 	l := Review
@@ -35,10 +37,11 @@ func (Mock) Predict(im image.Image) (Result, error) {
 // Only accept small generated PNG and GIF fixtures. Reject other codecs and
 // incomplete animation streams before classifying any frame.
 func Classify(c Classifier, data []byte) (out Result) {
-	unknown := Result{Label: Review, Model: Version}
+	unknown := Result{Label: Review}
 	if c == nil {
 		return unknown
 	}
+	unknown.Model = c.Version()
 	if len(data) > 1<<20 {
 		return unknown
 	}
@@ -74,12 +77,10 @@ func Classify(c Classifier, data []byte) (out Result) {
 	deadline := time.Now().Add(time.Second)
 	for _, im := range frames {
 		r, e := c.Predict(im)
-		if e != nil || time.Now().After(deadline) || !r.Label.Confirmed() {
+		if e != nil || time.Now().After(deadline) || r.Model != unknown.Model {
 			return unknown
 		}
-		if out.Model == "" || r.Label == Sensitive {
-			out = r
-		}
+		out = combine(out, r)
 	}
 	if out.Model == "" {
 		return unknown
@@ -149,6 +150,8 @@ func Fixture(name string) []byte {
 	}
 	var buf bytes.Buffer
 	switch name {
+	case "landscape", "sunrise":
+		return landscape(name == "sunrise")
 	case "green":
 		png.Encode(&buf, frame(0))
 	case "gray":
@@ -171,6 +174,7 @@ type Source interface {
 	Remove(source, id string) error
 }
 type Feed struct {
+	Local       bool
 	Removed     map[string]bool
 	Changes     map[string]string
 	FailCleanup bool
@@ -186,6 +190,11 @@ func (f *Feed) Lookup(id string) (Post, bool) {
 	case "104":
 		p.Media = []string{"gray"}
 	case "105":
+	case "107":
+		if !f.Local {
+			return p, false
+		}
+		p.Media = []string{"landscape", "sunrise"}
 	case "106":
 		p.Restricted = true
 	default:
@@ -205,6 +214,9 @@ func (f *Feed) Page(source, cursor string) ([]Post, string, error) {
 	ids := []string{"101", "102", "104", "106"}
 	if source == "bookmarks" {
 		ids = []string{"101", "103", "105"}
+		if f.Local {
+			ids = append(ids, "107")
+		}
 	}
 	next := "2"
 	if cursor == "2" {
@@ -231,4 +243,25 @@ func (f *Feed) Remove(source, id string) error {
 	}
 	f.Removed[source+id] = true
 	return nil
+}
+
+// Keep the riskiest sampled frame. A decode or prediction error is handled
+// separately and sends the entire attachment to review.
+func combine(a, b Result) Result {
+	if a.Model == "" {
+		return b
+	}
+	if a.Label == Sensitive || b.Label == Sensitive {
+		if a.Label != Sensitive || b.Label == Sensitive && b.Confidence > a.Confidence {
+			return b
+		}
+		return a
+	}
+	if a.Label == Review {
+		return a
+	}
+	if b.Label == Review || b.Confidence < a.Confidence {
+		return b
+	}
+	return a
 }

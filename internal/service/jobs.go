@@ -18,6 +18,7 @@ func (u *Account) destination() providers.Destination {
 }
 
 type Account struct {
+	active string
 	remote *localimmich.Destination
 	Hashes map[string]string
 	Status
@@ -60,20 +61,35 @@ func (u *Account) discover(src providers.Source, c providers.Classifier) error {
 					for n, name := range p.Media {
 						data := providers.Fixture(name)
 						hash := providers.Sum(data)
-						key := providers.Version + hash
-						r, ok := u.Cache[key]
-						if !ok {
-							r = providers.Classify(c, data)
-							u.Cache[key] = r
-							u.Inferences++
-						}
 						mime := "image/png"
-						if name == "animation" {
+						if name == "animation" || name == "sunrise" {
 							mime = "image/gif"
 						}
-						i.Files = append(i.Files, Attachment{ID: fmt.Sprint(n + 1), Checksum: hash, MIME: mime, Result: r})
+						i.Files = append(i.Files, Attachment{ID: fmt.Sprint(n + 1), Checksum: hash, MIME: mime})
 					}
 					u.Queue[p.ID] = i
+				}
+				if i.State == Pending && len(i.Files) == len(p.Media) {
+					for n, name := range p.Media {
+						f := &i.Files[n]
+						if f.Verified || f.Override.Confirmed() {
+							continue
+						}
+						key := c.Version() + "/" + f.Checksum
+						r, ok := u.Cache[key]
+						if !ok {
+							data := providers.Fixture(name)
+							if providers.Sum(data) != f.Checksum {
+								return errors.New("source changed")
+							}
+							r = providers.Classify(c, data)
+							if r.Confidence > 0 {
+								u.Cache[key] = r
+							}
+							u.Inferences++
+						}
+						f.Result = r
+					}
 				}
 				if i.State != Unavailable {
 					i.Sources[source] = true
@@ -176,7 +192,14 @@ func transferFile(d providers.Destination, u *Account, f *Attachment, data []byt
 	if a.Album != u.Album && d.Place(a.ID, u.Album) != nil {
 		return errors.New("album failed")
 	}
-	f.Verified = valid(d, u, *f, true)
+	// Immich can acknowledge placement before the album query sees it.
+	for _, delay := range []time.Duration{0, 50 * time.Millisecond, 150 * time.Millisecond} {
+		time.Sleep(delay)
+		f.Verified = valid(d, u, *f, true)
+		if f.Verified {
+			break
+		}
+	}
 	if !f.Verified {
 		return errors.New("placement unverified")
 	}
