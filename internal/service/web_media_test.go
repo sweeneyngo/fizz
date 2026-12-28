@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sweeneyngo/fizz/internal/contracts"
+	. "github.com/sweeneyngo/fizz/internal/domain"
 )
 
 func previewFixture(t *testing.T, clip []byte) (*Server, *int) {
@@ -85,6 +86,11 @@ func TestTabPreview(t *testing.T) {
 	}
 	b.send(req, 403, nil)
 	b.send(uiRequest{Op: "read"}, 200, &snap)
+	var view struct{ Report XUsage }
+	b.send(uiRequest{Op: "usage"}, 200, &view)
+	if len(view.Report.Features) != 2 || view.Report.Features[0].Feature != "Previews" || view.Report.Features[1].Feature != "Thumbnails" || view.Report.ReservedCents != 6 {
+		t.Fatal("incorrect breakdown")
+	}
 	if *downloads != 1 || snap.Pages != 2 || snap.Reserved != 6 || snap.History.Rows[1].State != "review" {
 		t.Fatal("unexpected transfer, budget or decision")
 	}

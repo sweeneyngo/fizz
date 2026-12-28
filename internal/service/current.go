@@ -75,7 +75,7 @@ func (x *liveX) refresh(u *Account, c Command, r *xRecord, h *historyIndex, out 
 				return exhausted
 			}
 			r.Pages++
-			r.Budget.ReservedCents += pageCents
+			r.Budget.reserve("Refresh · "+src, pageCents, now)
 			ids, next, err := api.MembershipPage(src, cursor)
 			r.RetryAt = api.RetryAt
 			if errors.Is(err, contracts.ErrAuth) {

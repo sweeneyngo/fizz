@@ -1,0 +1,85 @@
+package service
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	. "github.com/sweeneyngo/fizz/internal/domain"
+)
+
+func TestUsageRollover(t *testing.T) {
+	now := time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC)
+	b := budget{Month: "2026-12", ReservedCents: 767}
+	b.reserve("Thumbnails", 3, now)
+	b.reserve("Thumbnails", 4, now)
+	b.reserve("Imports", 3, now.Add(time.Minute))
+	old, err := b.report("2026-12")
+	if err != nil || old.ReservedCents != 774 || len(old.Features) != 2 || old.Features[1].Reservations != 2 || old.Days[0].Cents != 7 || old.Charge != nil {
+		t.Fatal("historical estimates", old)
+	}
+	current, _ := b.report("")
+	if b.ReservedCents != 3 || current.ReservedCents != 3 || len(current.Months) != 2 || current.Month != "2027-01" {
+		t.Fatal(current)
+	}
+	for _, input := range []string{"NaN", "-1", "1e3", "0.0000004", "1.2.3", ""} {
+		if _, err := parseUSD(input); err == nil {
+			t.Fatal(input)
+		}
+	}
+}
+
+func TestUsageComparison(t *testing.T) {
+	s, _ := previewFixture(t, nil)
+	s.x.transport = xTransport(func(*http.Request) (int, string) { t.Fatal("report used X"); return 500, "" })
+	tab := pairTestTab(t, s)
+	var view struct {
+		Report   XUsage
+		Revision string
+	}
+	tab.send(uiRequest{Op: "usage"}, 200, &view)
+	month := view.Report.Month
+	cli := func(c Command, ok bool) Response {
+		t.Helper()
+		tx, _ := s.db.Begin()
+		c.Op = "x"
+		c.Value = "usage"
+		out, err := s.execute(tx, "admin", c)
+		if tx.Commit() != nil || (err == nil) != ok {
+			t.Fatal(err)
+		}
+		return out
+	}
+	cli(Command{Month: month, ActualUSD: "0.0125"}, false)
+	cli(Command{ActualUSD: "1", Confirm: true}, false)
+	cli(Command{Month: "1999-01"}, false)
+	req := uiRequest{Op: "prepare", Action: "usage", Month: month, ActualUSD: "0.0125", Revision: view.Revision}
+	var approval struct{ Ticket string }
+	tab.send(req, 200, &approval)
+	if cli(Command{}, true).Usage.Charge != nil {
+		t.Fatal("saved before confirmation")
+	}
+	confirm := uiRequest{Op: "confirm", Ticket: approval.Ticket}
+	tab.send(confirm, 200, nil)
+	tab.send(confirm, 403, nil)
+	tab.send(req, 409, nil)
+	tx, _ := s.db.Begin()
+	var record xRecord
+	if s.x.read(tx, "admin", &record) != nil {
+		t.Fatal("storage")
+	}
+	record.Budget.reserve("Imports", 3, time.Now())
+	if s.x.write(tx, "admin", record) != nil || tx.Commit() != nil {
+		t.Fatal("write")
+	}
+	out := cli(Command{}, true)
+	if out.Usage.ReservedCents != 3 || out.Usage.Charge.Micros != 12500 || out.Usage.Charge.EstimateCents != 0 || !strings.Contains(out.Message, "$0.0125") {
+		t.Fatal(out.Message)
+	}
+	cli(Command{Month: month, ActualUSD: "0", Confirm: true}, true)
+	tab.send(uiRequest{Op: "usage"}, 200, &view)
+	if view.Report.Charge.Micros != 0 || view.Report.Charge.EstimateCents != 3 {
+		t.Fatal("zero spend or frozen snapshot")
+	}
+}

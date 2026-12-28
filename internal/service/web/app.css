@@ -2220,3 +2220,171 @@ main {
 #thumbs {
   accent-color: var(--green);
 }
+
+#usage .board {
+  display: grid;
+}
+#usage h3 {
+  font-family: var(--face);
+  color: var(--green);
+  font-weight: var(--weight);
+}
+#usage .ledger {
+  padding-top: 12px;
+  min-width: 0;
+}
+#usage .amount {
+  display: block;
+  color: var(--green);
+  font:
+    normal clamp(36px, 4.7vw, 62px)/1.14 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  margin: 5px 0 18px;
+  overflow-wrap: anywhere;
+}
+#usage .statement {
+  background: var(--sheet);
+  padding: 26px;
+  border: 1px solid var(--line);
+  box-shadow:
+    1px 3px 5px #3a2e1012,
+    0 12px 30px #34250c10;
+  min-width: 0;
+}
+.statement h2 {
+  font-size: 29px;
+  letter-spacing: -1px;
+  margin: 15px 0;
+}
+.statement a {
+  color: var(--green);
+  font-weight: 600;
+}
+.statement .difference {
+  font-size: 17px;
+  color: var(--green);
+  font-weight: 600;
+}
+.statement label {
+  font-size: 16px;
+  font-weight: 600;
+}
+.statement input {
+  min-width: 0;
+  width: 100%;
+  border-radius: 5px;
+  background: var(--paper);
+  border: 1px solid var(--green);
+  padding: 10px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.statement .primary {
+  flex: none;
+  white-space: nowrap;
+}
+#usage table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin: 18px 0;
+}
+#usage th,
+#usage td {
+  padding: 13px 0 13px 8px;
+  border-bottom: 1px dashed var(--line);
+  text-align: right;
+}
+#usage th:first-child {
+  text-align: left;
+  padding-left: 0;
+  width: 56%;
+}
+#usage thead th {
+  border-bottom: 1.5px solid var(--green);
+  color: var(--green);
+  font-size: 13px;
+}
+#usage tbody th {
+  font-family: var(--face);
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+.meter {
+  display: block;
+  margin: 6px 0 0;
+  height: 5px;
+  background: var(--line);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+#period {
+  background: var(--sheet);
+  border: 1px solid var(--green);
+  border-radius: 6px;
+  padding: 10px;
+  color: var(--green);
+}
+@media (min-width: 761px) and (max-width: 1020px) {
+  .bar {
+    gap: 20px;
+  }
+  .bar .nav button {
+    padding: 0 5px;
+    gap: 4px;
+  }
+  .bar .right {
+    gap: 7px;
+  }
+  .bar .nav {
+    gap: 9px;
+  }
+  .bar .typebox {
+    padding: 5px;
+  }
+  .bar .sample {
+    gap: 5px;
+  }
+  .bar .swatch {
+    width: 18px;
+    height: 18px;
+  }
+  .bar .typebox span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  #usage .board {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  #usage .statement {
+    padding: 18px;
+  }
+  .bar .nav {
+    justify-content: space-between;
+    padding: 0;
+    gap: 3px;
+  }
+  .bar .nav button,
+  body[data-font="book"] .bar .nav button {
+    font-size: clamp(13px, 4vw, 17px);
+    padding: 0 4px;
+    gap: 4px;
+  }
+  #usage .title {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  #usage .ledger {
+    padding: 0;
+  }
+  #usage tbody th {
+    font-size: 14px;
+  }
+}

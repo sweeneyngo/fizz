@@ -16,9 +16,9 @@ import (
 )
 
 func (s *Server) mediaLookup(u *Account, selected []string, long map[string]bool) (map[string]contracts.XPost, error) {
-	return s.lookupWithLimits(u, selected, long, 0, 0)
+	return s.lookupWithLimits(u, selected, long, 0, 0, "Media scan")
 }
-func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string]bool, maxCents, pageLimit int) (map[string]contracts.XPost, error) {
+func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string]bool, maxCents, pageLimit int, feature string) (map[string]contracts.XPost, error) {
 	x := s.x
 	if x == nil || u.User != "admin" || u.Paused {
 		return nil, notConnected
@@ -76,7 +76,7 @@ func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string
 		return nil, exhausted
 	}
 	r.Pages++
-	r.Budget.ReservedCents += cents
+	r.Budget.reserve(feature, cents, now)
 	api := x.client(u.tx, u.User, client, &r)
 	var posts map[string]contracts.XPost
 	var err error
@@ -88,7 +88,7 @@ func (s *Server) lookupWithLimits(u *Account, selected []string, long map[string
 				return false
 			}
 			r.Pages++
-			r.Budget.ReservedCents += n + 1
+			r.Budget.reserve(feature, n+1, now)
 			return true
 		})
 	}
@@ -459,7 +459,7 @@ func (s *Server) reconcileX(u *Account, out *Response, ledger copyLedger, p *con
 		ids = nil
 		s.x.candidates = map[string]mediaCandidate{}
 	}
-	posts, err := s.lookupWithLimits(u, ids, filter, c.BudgetCents, c.DayLimit)
+	posts, err := s.lookupWithLimits(u, ids, filter, c.BudgetCents, c.DayLimit, lookupFeature(c.Value))
 	if err != nil {
 		return err
 	}

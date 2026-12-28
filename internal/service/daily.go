@@ -237,7 +237,7 @@ func (x *liveX) dailyFeed(tx *sql.Tx, r *xRecord, src string, t *dailyTask, now 
 		return "", exhausted
 	}
 	r.Pages++
-	r.Budget.ReservedCents += pageCents
+	r.Budget.reserve("Daily · "+src, pageCents, now)
 	api := x.client(tx, "admin", client, r)
 	ids, next, err := api.Links(src, t.Cursor)
 	r.RetryAt = api.RetryAt

@@ -122,6 +122,7 @@ func (i *Item) Move(to State) bool {
 }
 
 type Command struct {
+	Month, ActualUSD                                        string `json:",omitempty"`
 	Restart                                                 bool
 	BudgetCents, DayLimit, Page, PageSize                   int
 	Label                                                   Label
@@ -153,6 +154,7 @@ type HistoryReport struct {
 	Rows                             []HistoryRow
 }
 type Response struct {
+	Usage           *XUsage        `json:",omitempty"`
 	History         *HistoryReport `json:",omitempty"`
 	Live            *XReport       `json:",omitempty"`
 	Message, Launch string         `json:",omitempty"`

@@ -33,6 +33,7 @@ type uiIntent struct {
 	until         time.Time
 }
 type uiRequest struct {
+	Month, ActualUSD                 string
 	Op, Action, ID, Ticket, Revision string
 	Label                            Label
 	Nearby                           []string
@@ -132,6 +133,16 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Connect X in the Fizz CLI first.", 409)
 		return
 	}
+	record.Budget.rollover(now)
+	if req.Op == "usage" {
+		report, err := record.Budget.report(req.Month)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		send(map[string]any{"report": report, "revision": hex.EncodeToString(usageVersion(report))})
+		return
+	}
 	h, e := s.x.index(tx, "admin", &record)
 	if e != nil {
 		http.Error(w, "Cannot read history.", 500)
@@ -165,7 +176,6 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		record.Budget.rollover(now)
 		if record.Day != now.UTC().Format(time.DateOnly) {
 			record.Pages = 0
 		}
@@ -194,12 +204,19 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		version := h.uiRevision(h.find(cmd.ID))
+		if cmd.Value == "usage" {
+			u, err := record.Budget.report(cmd.Month)
+			if err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			version = usageVersion(u)
+		}
 		if hex.EncodeToString(version) != req.Revision {
 			http.Error(w, "Saved data changed. Reload and review again.", 409)
 			return
 		}
 		a.intent = &uiIntent{cmd, record.Owner, token(), version, now.Add(2 * time.Minute)}
-		record.Budget.rollover(now)
 		if record.Day != now.UTC().Format(time.DateOnly) {
 			record.Pages = 0
 		}
@@ -212,7 +229,12 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		}
 		a.intent = nil
 		cmd := intent.command
-		if !now.Before(intent.until) || intent.owner != record.Owner || !bytes.Equal(intent.revision, h.uiRevision(h.find(cmd.ID))) {
+		current := h.uiRevision(h.find(cmd.ID))
+		if cmd.Value == "usage" {
+			u, _ := record.Budget.report(cmd.Month)
+			current = usageVersion(u)
+		}
+		if !now.Before(intent.until) || intent.owner != record.Owner || !bytes.Equal(intent.revision, current) {
 			http.Error(w, "This review changed or expired. Check it again.", 409)
 			return
 		}
@@ -228,6 +250,10 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			http.Error(w, err.Error(), 400)
+			return
+		}
+		if out.Usage != nil {
+			send(map[string]string{"message": "Saved X spend locally."})
 			return
 		}
 		send(map[string]string{"message": out.Message})
@@ -252,6 +278,12 @@ func (h *historyIndex) uiRevision(row *HistoryRow) []byte {
 func uiCommand(req uiRequest, h *historyIndex) (Command, error) {
 	cmd := Command{Op: "x", Value: req.Action, ID: req.ID, BudgetCents: 1000, DayLimit: 500}
 	invalid := errors.New("Choose a current entry and an available action.")
+	if req.Action == "usage" && req.ID == "" && req.Month != "" && req.Label == "" {
+		if _, err := parseUSD(req.ActualUSD); err != nil {
+			return Command{}, err
+		}
+		return Command{Op: "x", Value: "usage", Month: req.Month, ActualUSD: req.ActualUSD}, nil
+	}
 	if req.Action == "refresh" && req.ID == "" && req.Label == "" {
 		return cmd, nil
 	}
@@ -291,4 +323,9 @@ func uiCommand(req uiRequest, h *historyIndex) (Command, error) {
 		}
 	}
 	return Command{}, invalid
+}
+
+func usageVersion(report *XUsage) []byte {
+	b, _ := json.Marshal(report)
+	return digest(string(b))
 }

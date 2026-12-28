@@ -89,7 +89,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			}
 			ids = []string{row.Post}
 		}
-		posts, e := s.lookupWithLimits(u, ids, nil, c.BudgetCents, c.DayLimit)
+		posts, e := s.lookupWithLimits(u, ids, nil, c.BudgetCents, c.DayLimit, lookupFeature(c.Value))
 		if e != nil {
 			if row != nil && row.Key == "" && row.State != "expanded" {
 				setState(row, "failed", e.Error())
@@ -166,7 +166,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			return e
 		}
 	}
-	posts, e := s.lookupWithLimits(u, []string{row.Post}, nil, c.BudgetCents, c.DayLimit)
+	posts, e := s.lookupWithLimits(u, []string{row.Post}, nil, c.BudgetCents, c.DayLimit, lookupFeature(c.Value))
 	if e != nil {
 		setState(row, "failed", e.Error())
 		return e
@@ -245,7 +245,7 @@ func (x *liveX) backfill(u *Account, c Command, r *xRecord, h *historyIndex, out
 		return internal
 	}
 	r.Pages++
-	r.Budget.ReservedCents += 1 + (size+1)/2
+	r.Budget.reserve("Backfill · "+c.Source, 1+(size+1)/2, now)
 	api := x.client(u.tx, u.User, client, r)
 	ids, next, e := api.Page(source, cursor, size)
 	r.RetryAt = api.RetryAt
