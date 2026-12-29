@@ -36,6 +36,10 @@ The login page returns a public three-minute request code and a separate random 
 On a UTC Linux host with cron, Docker Compose, flock and logger, install this
 one line in the deployment user’s crontab. Adjust the two paths if needed.
 Use the stable release link so a deploy switches the backup image too.
+Each release needs a private, untracked `deploy/.env` (mode 0600) containing
+`FIZZ_PUBLIC_URL` and the installed revision in `FIZZ_TAG`. The scheduled
+job refuses the default local image. Check the selected image from deploy
+with `env -i PATH=/usr/bin:/bin HOME="$HOME" FIZZ_STATE="$HOME/fizz/state" docker compose --env-file .env config --images fizz` before enabling cron.
 
 ```cron
 15 3-23 * * * cd "$HOME/fizz/release/deploy" && FIZZ_STATE="$HOME/fizz/state" ./daily-backup

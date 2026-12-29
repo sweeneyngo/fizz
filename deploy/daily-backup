@@ -13,8 +13,10 @@ if [ -f "$marker" ] && [ "$(cat "$marker")" = "$today" ]; then
   exit 0
 fi
 trap 'logger -t fizz-backup "Daily backup failed. Check the private daily.log file."' EXIT
-image=$(docker compose config --images fizz)
-case "$image" in fizz-owner:*) ;; *) exit 1;; esac
+# Cron has no deployment shell. Require this release's private config.
+unset FIZZ_TAG FIZZ_PUBLIC_URL
+image=$(docker compose --env-file .env config --images fizz)
+case "$image" in fizz-owner:local) exit 1;; fizz-owner:?*) ;; *) exit 1;; esac
 docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
   --mount "type=bind,src=$FIZZ_STATE/data,dst=/data,readonly" \
