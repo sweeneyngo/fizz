@@ -62,8 +62,38 @@ func previewFixture(t *testing.T, clip []byte) (*Server, *int) {
 	return s, &downloads
 }
 
+func saveFixturePost(t *testing.T, s *Server) {
+	t.Helper()
+	tx, _ := s.db.Begin()
+	u := &Account{Status: Status{User: "admin"}, tx: tx}
+	if _, err := s.importDetails(u, "11", []string{"1"}, 1000, 500); err != nil || tx.Commit() != nil {
+		t.Fatal("initial details", err)
+	}
+}
+
+func restartPreviewFixture(t *testing.T, s *Server) *Server {
+	t.Helper()
+	var path string
+	if err := s.db.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := Open(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { next.Close() })
+	if next.EnableX(make([]byte, 32)) != nil {
+		t.Fatal("restart")
+	}
+	return next
+}
+
 func TestTabPreview(t *testing.T) {
 	s, downloads := previewFixture(t, []byte("0000ftypisom"))
+	saveFixturePost(t, s)
 	b := pairWithPosters(t, s, true)
 	var snap uiSnapshot
 	b.send(uiRequest{Op: "read"}, 200, &snap)
@@ -85,13 +115,21 @@ func TestTabPreview(t *testing.T) {
 		t.Fatal("preview headers")
 	}
 	b.send(req, 403, nil)
+	s = restartPreviewFixture(t, s)
+	b = pairWithPosters(t, s, true)
+	s.x.transport = xTransport(func(*http.Request) (int, string) { t.Fatal("second preview hit X"); return 500, "" })
+	b.send(uiRequest{Op: "prepare", Action: "preview", ID: id, Revision: snap.Revisions[id]}, 200, &approval)
+	cached := b.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 200, nil)
+	if !bytes.Equal(cached.Body.Bytes(), w.Body.Bytes()) {
+		t.Fatal("cached preview changed")
+	}
 	b.send(uiRequest{Op: "read"}, 200, &snap)
 	var view struct{ Report XUsage }
 	b.send(uiRequest{Op: "usage"}, 200, &view)
-	if len(view.Report.Features) != 2 || view.Report.Features[0].Feature != "Previews" || view.Report.Features[1].Feature != "Thumbnails" || view.Report.ReservedCents != 6 {
+	if len(view.Report.Features) != 1 || view.Report.Features[0].Feature != "Inspect links" || view.Report.ReservedCents != 3 {
 		t.Fatal("incorrect breakdown")
 	}
-	if *downloads != 1 || snap.Pages != 2 || snap.Reserved != 6 || snap.History.Rows[1].State != "review" {
+	if *downloads != 1 || snap.Pages != 1 || snap.Reserved != 3 || snap.History.Rows[1].State != "review" {
 		t.Fatal("unexpected transfer, budget or decision")
 	}
 }
@@ -119,7 +157,7 @@ func TestNoPostersBeforeCompleteRefresh(t *testing.T) {
 	}
 }
 
-func TestSourceFailureAfterPreviewApproval(t *testing.T) {
+func TestSourceFailureOnInitialDetails(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
 		status             int
@@ -152,8 +190,6 @@ func TestSourceFailureAfterPreviewApproval(t *testing.T) {
 			var before, after uiSnapshot
 			b.send(uiRequest{Op: "read"}, 200, &before)
 			id := before.History.Rows[1].ID
-			var approval struct{ Ticket string }
-			b.send(uiRequest{Op: "prepare", Action: "preview", ID: id, Revision: before.Revisions[id]}, 200, &approval)
 			calls := 0
 			s.x.transport = xTransport(func(req *http.Request) (int, string) {
 				calls++
@@ -162,6 +198,15 @@ func TestSourceFailureAfterPreviewApproval(t *testing.T) {
 				}
 				return tc.status, tc.body
 			})
+			txLookup, _ := s.db.Begin()
+			u := &Account{Status: Status{User: "admin"}, tx: txLookup}
+			posts, err := s.importDetails(u, "11", []string{"1"}, 1000, 500)
+			if (err == nil && posts["1"].State == "public") || txLookup.Commit() != nil {
+				t.Fatal("unexpected public post")
+			}
+			// A legacy row without saved details never triggers another network request.
+			var approval struct{ Ticket string }
+			b.send(uiRequest{Op: "prepare", Action: "preview", ID: id, Revision: before.Revisions[id]}, 200, &approval)
 			confirm := uiRequest{Op: "confirm", Ticket: approval.Ticket}
 			b.send(confirm, 409, nil)
 			b.send(confirm, 403, nil)
@@ -197,6 +242,7 @@ func TestQueueDetails(t *testing.T) {
 	req := uiRequest{Op: "hydrate", ID: parent.ID}
 	b.send(req, 200, nil)
 	b.send(req, 409, nil)
+	b = pairWithPosters(t, s, true)
 	var snap uiSnapshot
 	b.send(uiRequest{Op: "read"}, 200, &snap)
 	for _, row := range snap.History.Rows {
@@ -222,14 +268,42 @@ func TestQueueDetails(t *testing.T) {
 
 func TestThumbnailReuse(t *testing.T) {
 	s, downloads := previewFixture(t, nil)
+	saveFixturePost(t, s)
 	b := pairWithPosters(t, s, true)
 	var snap uiSnapshot
 	b.send(uiRequest{Op: "read"}, 200, &snap)
 	req := uiRequest{Op: "thumbnail", ID: snap.History.Rows[1].ID}
 	first := b.send(req, 200, nil)
+	var plain int
+	if err := s.db.QueryRow("SELECT count(*) FROM x_private WHERE instr(sealed,?) OR instr(sealed,?) OR instr(sealed,?)", "kaijo", "video.twimg.com", first.Body.Bytes()).Scan(&plain); err != nil || plain != 0 {
+		t.Fatal("exposed saved content", err)
+	}
+	s = restartPreviewFixture(t, s)
+	b = pairWithPosters(t, s, true)
 	s.x.transport = xTransport(func(*http.Request) (int, string) { t.Fatal("repeated network read"); return 500, "" })
 	next := b.send(req, 200, nil)
 	if !bytes.Equal(first.Body.Bytes(), next.Body.Bytes()) || next.Header().Get("X-Fizz-Handle") != "kaijo" || *downloads != 0 {
 		t.Fatal("lost poster or creator")
+	}
+}
+
+func TestSavedCardIsolation(t *testing.T) {
+	s, _ := previewFixture(t, nil)
+	saveFixturePost(t, s)
+	s.x.transport = xTransport(func(*http.Request) (int, string) { t.Fatal("unexpected X request"); return 500, "" })
+	tx, _ := s.db.Begin()
+	defer tx.Rollback()
+	u := &Account{Status: Status{User: "admin"}, tx: tx}
+	if posts, err := s.importDetails(u, "11", []string{"1"}, 1000, 500); err != nil || posts["1"].Username != "kaijo" {
+		t.Fatal("saved post", err)
+	}
+	if _, err := s.x.savedPost(tx, "12", "1"); err == nil {
+		t.Fatal("cross-owner read")
+	}
+	if _, err := tx.Exec("UPDATE x_private SET sealed=zeroblob(length(sealed)) WHERE name=?", cardKey("11", "1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.importDetails(u, "11", []string{"1"}, 1000, 500); err == nil {
+		t.Fatal("accepted damaged record")
 	}
 }

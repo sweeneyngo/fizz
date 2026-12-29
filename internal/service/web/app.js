@@ -464,8 +464,9 @@ function operations(r) {
   if (r.State === "skipped") return action("reopen", "Reopen", "text");
   if (!snap.Queued[r.ID]) return "";
   const canSkip = !r.Destination && r.State !== "attention";
+  if (snap.Missing?.[r.ID]) return canSkip ? action("skip", "Skip item", "text") : "";
   if (["pending", "ready", "review"].includes(r.State))
-    return `<p class="hint">Choose a label to save to Immich. Only save media you have permission to keep.</p>
+    return `<p class="hint">Preview keeps a copy on your Fizz server. Choose a label to save to Immich. Only keep media you have permission to copy.</p>
     <div class="decisions">
       ${decisionCard("SFW")}${decisionCard("NSFW")}${canSkip ? decisionCard("Skip") : ""}
     </div>`;
@@ -493,6 +494,7 @@ function clearPhotos() {
 }
 const eligible = (r) =>
   r.CurrentSources &&
+  !snap.Missing?.[r.ID] &&
   r.Key &&
   [
     "pending",
@@ -527,7 +529,7 @@ function paintPhoto(id, url) {
       );
   }
 }
-// Only request visible thumbnails. Batch metadata reads for nearby entries.
+// Only load visible thumbnails. The server never buys details on this path.
 const visible = new IntersectionObserver((entries) => {
   const ids = entries
     .filter((e) => e.isIntersecting && e.target.isConnected)
@@ -542,10 +544,7 @@ async function requestPhotos(ids) {
     const item = {};
     photos.set(ID, item);
     try {
-      const data = await api("thumbnail", {
-        ID,
-        Nearby: ids.filter((v) => v !== ID && !photos.has(v)),
-      }, item);
+      const data = await api("thumbnail", { ID }, item);
       if (photos.get(ID) !== item) return;
       item.url = URL.createObjectURL(data);
       paintPhoto(ID, item.url);
@@ -554,7 +553,7 @@ async function requestPhotos(ids) {
       item.error = error.message;
       if (selected?.ID === ID && $("photoStatus"))
         $("photoStatus").textContent = "Thumbnail unavailable. Open the post on X before choosing a label.";
-      if (!error.message.startsWith("Media")) return;
+
     }
   }
 }
@@ -619,7 +618,7 @@ function detail(r) {
  <div id="creatorHandle" class="hint"></div>
  <p dir="auto" id="postText" class="post-text"></p>
  ${link}
- <p id="photoStatus" class="hint">${photos.get(r.ID)?.error ? "Thumbnail unavailable. Open the post on X before choosing a label." : ""}</p>
+ <p id="photoStatus" class="hint">${snap.Missing?.[r.ID] ? "No saved details for this item. Fizz won’t request them again." : photos.get(r.ID)?.error ? "Thumbnail unavailable. Open the post on X before choosing a label." : ""}</p>
  ${operations(r)}
  <details class="notes">
  <summary aria-label="Details and activity" title="Details and activity">•••</summary>
@@ -665,7 +664,7 @@ async function prepare(Action, Label = "") {
   $("refreshMode").hidden = true;
   $("prompt").textContent = "Try again?";
   $("explain").textContent = !r.Key ? "Check this post on X again."
-    : r.Action === "assess" ? "Download this attachment again for classification only."
+    : r.Action === "assess" ? "Use the saved attachment for classification only."
     : "Check for an existing copy and finish saving to Immich" + (r.Override ? " as " + r.Override : "") + ".";
   $("yes").textContent = "Try again";
   $("dialog").showModal();
@@ -680,7 +679,7 @@ function showRefresh() {
   $("prompt").textContent = "Refresh links?";
   $("explain").textContent = first
     ? "Fizz will check all your likes and bookmarks to set up the queue. This uses X credits."
-    : "Check recent likes and bookmarks for new media. A full refresh also checks older posts and may use more X credits.";
+    : "Checking feeds and loading new post details uses X credits. Saved cards open locally. A full refresh also checks older posts.";
   $("yes").textContent = "Refresh links";
   $("dialog").showModal();
   $("cancel").focus();

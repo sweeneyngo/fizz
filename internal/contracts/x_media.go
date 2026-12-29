@@ -313,3 +313,40 @@ func fetchMedia(t http.RoundTripper, raw, kind string, limit int, timeout time.D
 	}
 	return data, nil
 }
+
+// SavedPost is only for the owner's encrypted database. Full media targets
+// never enter browser responses, logs, or unencrypted history.
+type SavedPost struct {
+	ID, Author, Text, Name, Handle string
+	Sensitive                      bool
+	Files                          []savedFile
+}
+type savedFile struct {
+	Key, Kind, Target, Poster string
+	Smaller                   []string
+	DurationMS                int64
+}
+
+func (p XPost) Snapshot() SavedPost {
+	if p.State != "public" {
+		return SavedPost{}
+	}
+	out := SavedPost{ID: p.ID, Author: p.Author, Text: p.Text, Name: p.DisplayName, Handle: p.Username, Sensitive: p.Sensitive}
+	for _, f := range p.Files {
+		out.Files = append(out.Files, savedFile{f.Key, f.Kind, f.target, f.poster, f.smaller, f.DurationMS})
+	}
+	return out
+}
+func (p SavedPost) Restore() (XPost, error) {
+	if !numeric.MatchString(p.ID) || !numeric.MatchString(p.Author) || len(p.Files) == 0 {
+		return XPost{}, ErrProvider
+	}
+	post := XPost{ID: p.ID, Author: p.Author, Text: p.Text, DisplayName: p.Name, Username: p.Handle, Sensitive: p.Sensitive, State: "public"}
+	for _, f := range p.Files {
+		if !mediaKey.MatchString(f.Key) || !allowedMedia(f.Target, f.Kind) {
+			return XPost{}, ErrProvider
+		}
+		post.Files = append(post.Files, XAttachment{Key: f.Key, Kind: f.Kind, DurationMS: f.DurationMS, target: f.Target, poster: f.Poster, smaller: f.Smaller})
+	}
+	return post, nil
+}

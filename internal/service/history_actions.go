@@ -72,7 +72,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 		out.Message = row.State
 		return nil
 	}
-	if u.Paused || r.Token.Access == "" {
+	if u.Paused || (r.Token.Access == "" && (row == nil || row.Key == "")) {
 		return notConnected
 	}
 	if c.Value == "refresh" || c.Value == "recent" {
@@ -89,7 +89,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			}
 			ids = []string{row.Post}
 		}
-		posts, e := s.lookupWithLimits(u, ids, nil, c.BudgetCents, c.DayLimit, lookupFeature(c.Value))
+		posts, e := s.importDetails(u, r.Owner, ids, c.BudgetCents, c.DayLimit)
 		if e != nil {
 			if row != nil && row.Key == "" && row.State != "expanded" {
 				setState(row, "failed", e.Error())
@@ -121,6 +121,10 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 		}
 	default:
 		return errors.New("unknown action")
+	}
+	post, f, e := s.x.savedAttachment(u.tx, r.Owner, row)
+	if e != nil {
+		return e
 	}
 	if s.model.Version() == providers.Version {
 		return errors.New("local classifier required")
@@ -166,47 +170,31 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			return e
 		}
 	}
-	posts, e := s.lookupWithLimits(u, []string{row.Post}, nil, c.BudgetCents, c.DayLimit, lookupFeature(c.Value))
+	row.Attempts++
+	setState(row, "attempt", row.Action)
+	a := mediaCandidate{digests: h.Digests, row: row, owner: r.Owner, post: post, file: f, until: time.Now().Add(10 * time.Minute), assess: assess, override: row.Override}
+	e = s.copyX(u, out, ledger, p, api, a)
+	if s.x.write(u.tx, "media:"+u.User, ledger) != nil {
+		return internal
+	}
 	if e != nil {
 		setState(row, "failed", e.Error())
 		return e
 	}
-	h.observe(posts)
-	post := posts[row.Post]
-	if post.State != "public" {
-		return errors.New("source cannot be verified, no download")
+	h.mergeCopies(ledger, r.Owner)
+	switch row.State {
+	case "imported":
+		out.Message = "Saved to Immich as " + string(row.Label) + "."
+	case "duplicate":
+		out.Message = "Already in Immich. No new copy was added."
+	case "review":
+		out.Message = "Check the attachment and choose a label to save it."
+	case "ready":
+		out.Message = "Classification complete. Choose a label to save it."
+	default:
+		out.Message = "Check the item’s history before trying again."
 	}
-	for _, f := range post.Files {
-		if f.Key != row.Key {
-			continue
-		}
-		row.Attempts++
-		setState(row, "attempt", row.Action)
-		a := mediaCandidate{digests: h.Digests, row: row, owner: r.Owner, post: post, file: f, until: time.Now().Add(10 * time.Minute), assess: assess, override: row.Override}
-		e = s.copyX(u, out, ledger, p, api, a)
-		if s.x.write(u.tx, "media:"+u.User, ledger) != nil {
-			return internal
-		}
-		if e != nil {
-			setState(row, "failed", e.Error())
-			return e
-		}
-		h.mergeCopies(ledger, r.Owner)
-		switch row.State {
-		case "imported":
-			out.Message = "Saved to Immich as " + string(row.Label) + "."
-		case "duplicate":
-			out.Message = "Already in Immich. No new copy was added."
-		case "review":
-			out.Message = "Check the attachment and choose a label to save it."
-		case "ready":
-			out.Message = "Classification complete. Choose a label to save it."
-		default:
-			out.Message = "Check the item’s history before trying again."
-		}
-		return nil
-	}
-	return errors.New("attachment no longer present")
+	return nil
 }
 
 // Each call commits one page. Network failures preserve both cursors, while

@@ -140,13 +140,14 @@ func libraryApproval(t *testing.T, direct bool) {
 	s.UseClassifier(testRisk(.5))
 	pic := picture(100)
 	digest := sha1.Sum(pic)
-	uploads, downloads := 0, 0
+	uploads, downloads, lookups := 0, 0, 0
 	tagged, fail := false, true
 	s.x.transport = xTransport(func(r *http.Request) (int, string) {
 		if r.URL.Host == "pbs.twimg.com" {
 			downloads++
 			return 200, string(pic)
 		}
+		lookups++
 		if r.URL.Path != "/2/tweets" || r.URL.Query().Get("ids") != "1" {
 			t.Fatal("unexpected query")
 		}
@@ -234,7 +235,7 @@ func libraryApproval(t *testing.T, direct bool) {
 	if direct {
 		var saved struct{ Message string }
 		tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 200, &saved)
-		if uploads != 1 || downloads != 1 || !tagged || saved.Message != "Saved to Immich as NSFW." {
+		if lookups != 1 || uploads != 1 || downloads != 1 || !tagged || saved.Message != "Saved to Immich as NSFW." {
 			t.Fatal("direct import", uploads, downloads, tagged, saved)
 		}
 		tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 403, nil)
@@ -242,7 +243,7 @@ func libraryApproval(t *testing.T, direct bool) {
 	}
 	tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 400, nil)
 	tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 403, nil)
-	if uploads != 1 || tagged {
+	if lookups != 1 || downloads != 1 || uploads != 1 || tagged {
 		t.Fatal("expected tag failure")
 	}
 	run(Command{Op: "personal", Value: "x-reconcile", Confirm: true}, true)
@@ -250,7 +251,7 @@ func libraryApproval(t *testing.T, direct bool) {
 	run(Command{Value: "retry", ID: id, Confirm: true}, true)
 	run(Command{Value: "retry", ID: id, Confirm: true}, false)
 	row := run(Command{Value: "detail", ID: id}, true).History.Rows[0]
-	if uploads != 1 || !tagged || row.State != "imported" || row.Destination != "library" || row.Attempts != 3 || len(row.Events) < 4 {
+	if lookups != 2 || downloads != 1 || uploads != 1 || !tagged || row.State != "imported" || row.Destination != "library" || row.Attempts != 3 || len(row.Events) < 4 {
 		t.Fatal(row)
 	}
 	tx, _ = s.db.Begin()
