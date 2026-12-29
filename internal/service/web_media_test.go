@@ -219,3 +219,17 @@ func TestQueueDetails(t *testing.T) {
 	}
 	t.Fatal("no pending attachment")
 }
+
+func TestThumbnailReuse(t *testing.T) {
+	s, downloads := previewFixture(t, nil)
+	b := pairWithPosters(t, s, true)
+	var snap uiSnapshot
+	b.send(uiRequest{Op: "read"}, 200, &snap)
+	req := uiRequest{Op: "thumbnail", ID: snap.History.Rows[1].ID}
+	first := b.send(req, 200, nil)
+	s.x.transport = xTransport(func(*http.Request) (int, string) { t.Fatal("repeated network read"); return 500, "" })
+	next := b.send(req, 200, nil)
+	if !bytes.Equal(first.Body.Bytes(), next.Body.Bytes()) || next.Header().Get("X-Fizz-Handle") != "kaijo" || *downloads != 0 {
+		t.Fatal("lost poster or creator")
+	}
+}

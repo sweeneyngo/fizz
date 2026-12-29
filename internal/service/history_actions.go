@@ -75,7 +75,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 	if u.Paused || r.Token.Access == "" {
 		return notConnected
 	}
-	if c.Value == "refresh" {
+	if c.Value == "refresh" || c.Value == "recent" {
 		return s.x.refresh(u, c, r, h, out)
 	}
 	if c.Value == "backfill" {

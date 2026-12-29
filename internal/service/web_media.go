@@ -19,6 +19,7 @@ type posterSource struct {
 	until              time.Time
 	file               contracts.XAttachment
 	text, name, handle string
+	image              []byte
 }
 
 func canPreview(row *HistoryRow) bool {
@@ -91,7 +92,13 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, a *browserAccess, h
 		w.Header().Set("X-Fizz-Text", url.QueryEscape(source.text))
 		w.Header().Set("X-Fizz-Name", url.QueryEscape(source.name))
 		w.Header().Set("X-Fizz-Handle", url.QueryEscape(source.handle))
-		data, err = source.file.Thumbnail(s.x.transport)
+		data = source.image
+		if data == nil {
+			data, err = source.file.Thumbnail(s.x.transport)
+			if err == nil {
+				a.cacheThumbnail(id, source, data, now)
+			}
+		}
 	} else {
 		data, err = source.file.Download(s.x.transport)
 	}
@@ -202,7 +209,7 @@ func actionError(err error, action string) string {
 		return "Fizz reached its daily X limit. Try again tomorrow."
 	}
 	switch action {
-	case "refresh":
+	case "refresh", "recent":
 		return "Couldn’t refresh your links. Your previous queue is still available."
 	case "inspect":
 		return "Couldn’t load post details from X. Try again later."
@@ -210,4 +217,23 @@ func actionError(err error, action string) string {
 		return "Couldn’t finish saving to Immich. Check the item’s history before retrying."
 	}
 	return "Couldn’t update this item. Reload and try again."
+}
+
+// Keep at most 4 MiB of small posters in the grant. Reuse neither originals
+// nor an expired source check. Dropping bytes keeps the metadata reusable.
+func (a *browserAccess) cacheThumbnail(id string, source posterSource, data []byte, now time.Time) {
+	total := len(data)
+	for key, p := range a.posters {
+		if !now.Before(p.until) {
+			delete(a.posters, key)
+			continue
+		}
+		if total+len(p.image) > 4<<20 {
+			p.image = nil
+			a.posters[key] = p
+		}
+		total += len(p.image)
+	}
+	source.image = data
+	a.posters[id] = source
 }

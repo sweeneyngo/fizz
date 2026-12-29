@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +52,9 @@ func (x *liveX) refresh(u *Account, c Command, r *xRecord, h *historyIndex, out 
 	}
 	deadline := time.Now().Add(6 * time.Minute)
 	api := x.client(u.tx, u.User, client, r)
+	quick := c.Value == "recent" && h.Current != nil
+	partial := false
+	textOnly := map[string]bool{}
 	feeds := map[string][]string{}
 	window := map[string][]string{}
 	more := map[string]string{}
@@ -76,7 +80,7 @@ func (x *liveX) refresh(u *Account, c Command, r *xRecord, h *historyIndex, out 
 			}
 			r.Pages++
 			r.Budget.reserve("Refresh · "+src, pageCents, now)
-			ids, next, err := api.MembershipPage(src, cursor)
+			ids, next, err := api.MembershipPage(src, cursor, textOnly)
 			r.RetryAt = api.RetryAt
 			if errors.Is(err, contracts.ErrAuth) {
 				r.Token = contracts.Tokens{}
@@ -104,26 +108,44 @@ func (x *liveX) refresh(u *Account, c Command, r *xRecord, h *historyIndex, out 
 				return errors.New("incomplete feed, current queue unchanged")
 			}
 			visited[next] = true
+			// Finish the entire boundary page. Never infer removals from a partial scan.
+			if quick && slices.ContainsFunc(ids, func(id string) bool {
+				return slices.Contains(r.IDs[src], id) && strings.Contains(h.Current[id], src)
+			}) {
+				partial = true
+				break
+			}
 			cursor = next
 		}
 	}
-	h.Current = map[string]string{}
-	h.Refreshed = time.Now().UTC()
-	h.Misses = nil
+	if !partial {
+		h.Current = map[string]string{}
+		h.Refreshed = time.Now().UTC()
+		h.Misses = nil
+	}
 	for _, src := range sources {
-		if len(feeds[src]) <= 10 {
+		if !partial && len(feeds[src]) <= 10 {
 			window[src] = feeds[src]
 			more[src] = ""
 		}
 		h.liveLinks(src, feeds[src])
 		delete(h.LastError, src)
-		if r.Daily != nil {
+		if !partial && r.Daily != nil {
 			task := r.Daily.Tasks[src]
 			task.Scan = nil
 			task.Cursor = ""
 		}
 	}
-	r.IDs, r.Next, r.Updated = window, more, h.Refreshed
+	for id, plain := range textOnly {
+		row := h.row(id, "")
+		if plain && row.State == "indexed" {
+			setState(row, "no-media", "No direct attachment")
+		}
+		if !plain && row.State == "no-media" {
+			setState(row, "indexed", "Check for attachments")
+		}
+	}
+	r.IDs, r.Next, r.Updated = window, more, time.Now().UTC()
 	if x.write(u.tx, u.User, r) != nil {
 		return internal
 	}

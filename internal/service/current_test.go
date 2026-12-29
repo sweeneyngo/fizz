@@ -103,3 +103,79 @@ func TestCurrentQueue(t *testing.T) {
 		t.Fatal("lost identity", q)
 	}
 }
+
+func TestRecentMediaFeed(t *testing.T) {
+	s, _ := previewFixture(t, nil)
+	b := pairWithPosters(t, s, true)
+	fail := true
+	calls := 0
+	s.x.transport = xTransport(func(req *http.Request) (int, string) {
+		calls++
+		q := req.URL.Query()
+		if q.Get("expansions") != "" || q.Get("tweet.fields") == "" {
+			t.Fatal("expected attachment hints without paid expansions")
+		}
+		switch req.URL.Path {
+		case "/2/users/11/liked_tweets":
+			if q.Get("pagination_token") != "" {
+				return 200, `{"data":[{"id":"1"}],"meta":{"result_count":1}}`
+			}
+			return 200, `{"data":[{"id":"4","text":"photo","attachments":{"media_keys":["3_4"]}},{"id":"5","text":"text only"},{"id":"2","text":"old"}],"meta":{"result_count":3,"next_token":"older"}}`
+		case "/2/users/11/bookmarks":
+			if fail {
+				return 503, ""
+			}
+			return 200, `{"meta":{"result_count":0}}`
+		}
+		t.Fatal("unexpected author or media lookup")
+		return 500, ""
+	})
+	refresh := func(action string, status int) uiSnapshot {
+		var a struct{ Ticket string }
+		b.send(uiRequest{Op: "prepare", Action: action}, 200, &a)
+		b.send(uiRequest{Op: "confirm", Ticket: a.Ticket}, status, nil)
+		var snap uiSnapshot
+		b.send(uiRequest{Op: "read"}, 200, &snap)
+		return snap
+	}
+	before := refresh("refresh", 400)
+	if len(before.Queued) != 1 {
+		t.Fatal("partial refresh changed queue")
+	}
+	fail = false
+	calls = 0
+	// Use current post 2 as the anchor and retain older unseen post 6.
+	tx, _ := s.db.Begin()
+	var h historyIndex
+	k := historyKey("admin", "11")
+	if s.x.read(tx, k, &h) != nil {
+		t.Fatal("read")
+	}
+	h.liveLinks("likes", []string{"2", "6"})
+	if s.x.write(tx, k, &h) != nil || tx.Commit() != nil {
+		t.Fatal("seed")
+	}
+	snap := refresh("refresh", 200)
+	if calls != 2 || !snap.Refreshed.IsZero() {
+		t.Fatal("scanned old page or moved full checkpoint", calls)
+	}
+	got := map[string]bool{}
+	for _, r := range snap.History.Rows {
+		if snap.Queued[r.ID] {
+			got[r.Post] = true
+		}
+	}
+	if !got["4"] || got["5"] || !got["6"] || !got["1"] {
+		t.Fatal("wrong media candidates", got)
+	}
+	calls = 0
+	full := refresh("full", 200)
+	if calls != 3 || full.Refreshed.IsZero() {
+		t.Fatal("full scan skipped pages")
+	}
+	for _, r := range full.History.Rows {
+		if r.Post == "6" && r.CurrentSources != "" {
+			t.Fatal("full refresh retained removed post")
+		}
+	}
+}

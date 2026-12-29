@@ -2623,3 +2623,12 @@ body[data-font="book"] .bar :is(.nav button,.sample > span,.typebox,.typebox sel
 #postTitle, #creatorHandle { overflow-wrap: anywhere; min-width: 0; }
 #creatorHandle { margin-top: 3px; color: var(--green); }
 .hero .poster { object-fit: contain; }
+
+#refreshMode:not([hidden]) {
+  display: flex;
+  gap: .6em;
+  align-items: center;
+  margin: 18px 0;
+  cursor: pointer;
+}
+#fullRefresh { accent-color: var(--green); width: 18px; height: 18px; }

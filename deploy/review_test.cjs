@@ -30,7 +30,7 @@ async function check(browser, width, height) {
     const body = req.postDataJSON();
     requests.push(body);
     if (body.Op === "read") return route.fulfill({json: {
-      Thumbnails: true, History: {Rows: rows}, Queued: Object.fromEntries(rows.map(r => [r.ID, true])),
+      Thumbnails: true, Refreshed:"2026-12-27T13:00:00Z", History: {Rows: rows}, Queued: Object.fromEntries(rows.map(r => [r.ID, true])),
       Revisions: {}, Expires: new Date(Date.now() + 600000).toISOString(),
     }});
     if (body.Op === "hydrate") {
@@ -95,6 +95,16 @@ async function check(browser, width, height) {
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/151");
   assert.deepEqual(errors, []);
   assert.equal(requests.filter(r => r.Op === "hydrate").length, 2);
+  for (const full of [false,true]) {
+    await page.locator("#refresh").click();
+    const option = page.getByRole("checkbox",{name:"Full refresh including removals"});
+    assert.equal(await option.isChecked(),false);
+    if (full) await option.check();
+    else await page.screenshot({path:"review-refresh-"+width+".png",fullPage:true});
+    await page.locator("#yes").click();
+    await page.waitForFunction(() => !document.body.inert);
+    assert.equal(requests.filter(r=>r.Op==="prepare").at(-1).Action,full?"full":"refresh");
+  }
   await page.locator('#nav [data-page="3"]').click();
   await page.getByText("$0.59", {exact:true}).waitFor();
   await page.getByText("Fizz request budget").waitFor();

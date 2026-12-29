@@ -15,7 +15,7 @@ import (
 
 func historyOp(op string) bool {
 	switch op {
-	case "refresh", "current", "inbox", "history", "queue", "review", "detail", "backfill", "inspect", "assess", "import", "retry", "resolve", "skip", "reopen":
+	case "recent", "refresh", "current", "inbox", "history", "queue", "review", "detail", "backfill", "inspect", "assess", "import", "retry", "resolve", "skip", "reopen":
 		return true
 	}
 	return false
