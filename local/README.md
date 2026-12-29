@@ -52,6 +52,22 @@ The stack uses a dedicated VM, named Docker volumes and no Mac folder mounts. Da
 
 The original connect x, sync and list commands operate on generated fixtures only. The server uses the [Immich Compose release](https://github.com/immich-app/immich/releases/tag/v4.0.1) images without the optional ML container.
 
+## Browser review on a Mac
+
+After [connecting X](#private-x-links), open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run the command shown in your tab, then select **Check pairing**. Pairing replaces the previous tab’s access. Press Shift+Escape to lock the tab. Access expires after 12 hours, a server restart or the end of your admin session.
+
+- Leave thumbnails enabled to load previews and new post details. These may show sensitive images and use X credits. Uncheck the option before pairing to browse without automatic reads.
+- **Preview** saves an encrypted copy on the Fizz server for reuse. The media limit is 128 MiB. Videos start muted. Closing the preview releases the browser copy.
+- Open **…** for the local ID, classification, source and activity. Reload after making changes in the CLI.
+
+### Check X usage
+
+Open [Usage](http://127.0.0.1:18787/ui/#usage) directly to skip thumbnail loading, or run `local/fizz admin x usage`. Add `--json` or `--month YYYY-MM` for structured output or an earlier UTC month. These reports use local data only.
+
+The estimate counts each resource once per category per UTC day starting with the first tracked read. It assumes owner pricing for likes and bookmarks. Web requests have local limits of $10 per UTC month and 500 requests per UTC day. These limits cannot guarantee a cap on the X invoice.
+
+To compare with actual spend, enter the app’s monthly USD usage from the [X Developer Console](https://console.x.com/) in **Usage**, or run `local/fizz admin x usage --month YYYY-MM --actual-usd AMOUNT --confirm`. Exclude credit purchases, remaining balances and other apps. This replaces the local entry for that month without changing billing.
+
 ## Interactive review and optional daily checks
 
 Use `local/fizz admin x refresh --confirm` for a one-time membership check. This spends X credits and reads both feeds to the end. It accepts an explicit zero count. If a page fails, repeats a cursor, exceeds the budget or lacks a valid count, the previous membership stays in place. Use `--budget-cents N --day-limit N` to specify cumulative ceilings for this run. A refresh never downloads media, removes an Immich copy or enables scheduled checks.
