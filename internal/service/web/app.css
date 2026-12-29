@@ -908,7 +908,11 @@ dialog::backdrop {
   margin-right: 10px;
 }
 button:focus-visible,
-select:focus-visible {
+select:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+.swatch:focus-visible {
   outline: 2px dashed var(--red);
   outline-offset: 2px;
 }
@@ -1162,6 +1166,7 @@ body:after {
   margin-right: 4px;
 }
 .swatch {
+  position: relative;
   padding: 0;
   width: 27px;
   height: 27px;
@@ -1173,6 +1178,11 @@ body:after {
 .swatch:hover {
   background: linear-gradient(130deg, var(--tone) 52%, var(--pop) 53%);
   transform: scale(1.08);
+}
+.swatch::before {
+  content: "";
+  position: absolute;
+  inset: -5px -2px;
 }
 .swatch[aria-pressed="true"] {
   outline: 1.7px solid var(--green);
@@ -1968,7 +1978,7 @@ body[data-font="book"] .bar :is(.sample > span, .typebox, .typebox select) {
     scroll-behavior: auto !important;
   }
   .swatch:hover,
-  .actions button:hover,
+  .actions button:hover { transform: none; }
 }
 [hidden] {
   display: none !important;
@@ -2066,7 +2076,7 @@ summary {
 }
 button:disabled {
   opacity: 0.6;
-  cursor: wait;
+  cursor: not-allowed;
 }
 @media (max-width: 760px) {
   #rows {
@@ -2210,6 +2220,13 @@ main {
 .statement .primary {
   flex: none;
   white-space: nowrap;
+}
+#usage summary, #more {
+  min-height: 40px;
+  line-height: 40px;
+}
+#usage summary:hover, #detail summary:hover {
+  color: var(--red);
 }
 #usage table {
   width: 100%;

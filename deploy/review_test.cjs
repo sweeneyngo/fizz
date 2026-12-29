@@ -49,6 +49,8 @@ async function check(browser, width, height) {
     });
     if (body.Op === "confirm") {
       const action = requests.filter(r => r.Op === "prepare").at(-1);
+      if (action.Action === "preview") return route.fulfill({contentType:"image/png",
+        body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")});
       if (action.Label === "NSFW") return route.fulfill({status:400, contentType:"text/plain",body:"Couldn’t finish saving to Immich."});
       return route.fulfill({json:{message:"Saved to Immich as SFW."}});
     }
@@ -76,6 +78,16 @@ async function check(browser, width, height) {
   }), 2);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
   await page.screenshot({path: "review-" + width + ".png", fullPage: true});
+  const focused = locator => locator.evaluate(el => el === document.activeElement);
+  const swatches = page.locator(".swatch");
+  await swatches.nth(1).press("Enter");
+  assert.ok(await focused(swatches.nth(1)), "palette lost focus");
+  assert.equal(await swatches.nth(1).getAttribute("aria-pressed"),"true");
+  await swatches.first().press("Space");
+  await page.locator("#refresh").press("Enter");
+  assert.ok(await focused(button("Cancel")));
+  await page.keyboard.press("Escape");
+  assert.ok(await focused(page.locator("#refresh")));
   for (const [name, action, label] of [
     ["Import as SFW", "resolve", "SFW"], ["Import as NSFW", "resolve", "NSFW"],
     ["Skip item", "skip", ""], ["Preview", "preview", ""],
@@ -88,9 +100,13 @@ async function check(browser, width, height) {
     if (label) assert.equal(await page.locator("#toast").textContent(), label === "NSFW" ? "Couldn’t finish saving to Immich." : "Saved to Immich as SFW.");
     assert.equal(requests.filter(r => r.Op === "confirm").length, requests.filter(r => r.Op === "prepare").length);
   }
+  assert.ok(await focused(button("Close preview")));
+  await page.keyboard.press("Escape");
+  assert.ok(await focused(button("Preview")));
   await button("Next item").click();
   await button("List").click();
-  await page.locator("#more").click();
+  await page.locator("#more").press("Enter");
+  assert.ok(await focused(page.locator(".entry").nth(50)));
   await page.locator(".entry").last().click();
   await button("Single view").click();
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/152");
@@ -98,6 +114,10 @@ async function check(browser, width, height) {
   await page.getByText(/No saved details for this item/).waitFor();
   assert.equal(await button("Preview").count(),0);
   assert.ok(!requests.some(r=>r.Op==="thumbnail" && r.ID===legacy.ID));
+  await page.locator('#nav [data-page="1"]').click();
+  await button("Bookmarks").click();
+  await button("Clear filters").click();
+  assert.equal(await button("All sources").getAttribute("aria-pressed"),"true");
   await page.locator('#nav [data-page="2"]').click();
   await page.locator("#filter").selectOption("imported");
   await page.locator(".entry").click();
@@ -128,16 +148,24 @@ async function check(browser, width, height) {
   await page.getByText("Request activity",{exact:true}).click();
   await page.getByText("Imports",{exact:true}).waitFor();
   await page.getByText("2026-12-28",{exact:true}).waitFor();
+  await page.locator("#period").focus();
   await page.locator("#period").selectOption("2026-11");
   await page.getByText("No tracked reads",{exact:true}).waitFor();
+  assert.ok(await focused(page.locator("#period")));
   assert.doesNotMatch(await page.locator("#usage").textContent(),/Before tracking|\$0.59|\$7.60/);
   await page.getByText("Add console total",{exact:true}).click();
   await page.locator("#spend").fill("0.18");
-  await button("Review total").click();
+  await page.locator("#spend").press("Enter");
   await page.getByRole("dialog").waitFor();
   assert.equal(requests.at(-1).Month,"2026-11");
   assert.equal(requests.at(-1).ActualUSD,"0.18");
   await page.locator("#cancel").click();
+  await page.locator("#spend:focus").waitFor({timeout:1500});
+  await button("Review total").click();
+  await page.getByRole("dialog").waitFor();
+  assert.ok(await focused(button("Cancel")));
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
   await page.close();
 }

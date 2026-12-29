@@ -96,29 +96,15 @@ function palette(i) {
     "sheet",
     "highlight",
   ].forEach((k, j) => document.body.style.setProperty("--" + k, colors[j]));
-  $("swatches").innerHTML =
-    '<span aria-live="polite">' +
-    name +
-    "</span>" +
-    palettes
-      .map(
-        ([n, ink, _, accent], j) =>
-          '<button class="swatch" style="--tone:' +
-          ink +
-          ";--pop:" +
-          accent +
-          '" aria-label="' +
-          n +
-          '" title="' +
-          n +
-          '" aria-pressed="' +
-          (i === j) +
-          '" data-palette="' +
-          j +
-          '"></button>',
-      )
-      .join("");
+  $("swatches").firstElementChild.textContent = name;
+  $("swatches").querySelectorAll("button").forEach((button, j) => {
+    button.setAttribute("aria-pressed", String(i === j));
+  });
 }
+$("swatches").innerHTML = '<span aria-live="polite"></span>' + palettes
+  .map(([name, ink, _, accent], i) =>
+    `<button class="swatch" style="--tone:${ink};--pop:${accent}" aria-label="${name}" title="${name}" data-palette="${i}"></button>`)
+  .join("");
 palette(
   palettes[Number(localStorage.palette)] ? Number(localStorage.palette) : 0,
 );
@@ -269,6 +255,7 @@ async function run(fn) {
   if (busy) return;
   busy = true;
   const surface = $("dialog").open ? $("dialog") : document.body;
+  const trigger = document.activeElement;
   surface.inert = true;
   try {
     await fn();
@@ -293,6 +280,16 @@ async function run(fn) {
   } finally {
     surface.inert = false;
     busy = false;
+    if ($("dialog").open) {
+      if (surface === document.body) dialogTrigger = trigger;
+      $("cancel").focus();
+    } else if (previewURL && trigger?.dataset?.action === "preview") {
+      $("closePreview").focus({preventScroll:true});
+    } else if (trigger?.id === "period") {
+      $("period")?.focus({preventScroll:true});
+    } else if (document.activeElement === document.body && trigger?.isConnected) {
+      trigger.focus({preventScroll:true});
+    }
   }
 }
 async function pair() {
@@ -596,6 +593,10 @@ function showPreview(blob) {
   hero.replaceChildren(media);
   $("closePreview").hidden = false;
 }
+function closePreview() {
+  render();
+  $("detail").querySelector(".reveal")?.focus({preventScroll:true});
+}
 function detail(r) {
   endPreview();
   if (!r) {
@@ -672,6 +673,7 @@ async function prepare(Action, Label = "") {
 }
 const refreshIntent = Symbol("refresh");
 function showRefresh() {
+  dialogTrigger = $("refresh");
   ticket = refreshIntent;
   const first = !snap.Refreshed || snap.Refreshed.startsWith("0001");
   $("refreshMode").hidden = first;
@@ -723,7 +725,13 @@ $("filter").onchange = (e) => {
   state = e.target.value;
   reset();
 };
-$("dialog").onclose = () => (ticket = null);
+let dialogTrigger;
+$("dialog").onclose = () => {
+  if ($("dialog").open) return;
+  ticket = null;
+  if (!busy && dialogTrigger?.isConnected) dialogTrigger.focus({preventScroll:true});
+  dialogTrigger = null;
+};
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button");
   if (!button || busy) return;
@@ -780,13 +788,13 @@ document.addEventListener("click", (e) => {
     return run(() => prepare(d.action, d.label));
   }
   switch (button.id) {
-    case "recordCharge":
-      run(prepareCharge);
-      break;
-    case "more":
+    case "more": {
+      const start = limit;
       limit += 50;
       render();
+      $("rows").querySelectorAll(".entry")[start]?.focus();
       break;
+    }
     case "back":
       if (previewURL) render();
       $("board").classList.remove("open");
@@ -796,7 +804,7 @@ document.addEventListener("click", (e) => {
       showRefresh();
       break;
     case "closePreview":
-      render();
+      closePreview();
       break;
     case "connect":
       run(load);
@@ -813,6 +821,10 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.shiftKey && !busy && !$("dialog").open && previewURL && !document.fullscreenElement) {
+    closePreview();
+    return;
+  }
   if (e.key === "Escape" && e.shiftKey && snap && !busy) {
     clearPhotos();
     $("app").hidden = true;
@@ -891,7 +903,7 @@ async function usage(month) {
           <summary>${a ? "Edit" : "Add"} console total</summary>
           <p class="hint">${a ? '<a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X console ↗</a> · ' : ""}Use Fizz’s monthly spend, excluding top-ups.</p>
           <label for="spend">Total in USD · ${u.Month}</label>
-          <div class="actions"><input id="spend" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button id="recordCharge" class="primary">Review total</button></div>
+          <form id="chargeForm" class="actions"><input required id="spend" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button type="submit" class="primary">Review total</button></form>
         </details>
       </section>
       ${reads || activity ? `<section class="ledger">
@@ -899,6 +911,10 @@ async function usage(month) {
         ${activity ? `<details><summary>Request activity</summary>${activity}</details>` : ""}
       </section>` : ""}
     </div>`;
+  $("chargeForm").onsubmit = (e) => {
+    e.preventDefault();
+    run(prepareCharge);
+  };
   $("period").onchange = (e) => run(() => usage(e.target.value));
   entrance($("usage"));
 }
