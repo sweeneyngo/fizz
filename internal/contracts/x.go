@@ -113,10 +113,10 @@ func (x *X) Links(source, cursor string) ([]string, string, error) {
 func (x *X) Page(source, cursor string, size int) ([]string, string, error) {
 	return x.page(source, cursor, size, nil)
 }
-func (x *X) MembershipPage(source, cursor string, textOnly map[string]bool) ([]string, string, error) {
-	return x.page(source, cursor, 10, textOnly)
+func (x *X) MembershipPage(source, cursor string, hasMedia map[string]bool) ([]string, string, error) {
+	return x.page(source, cursor, 10, hasMedia)
 }
-func (x *X) page(source, cursor string, size int, textOnly map[string]bool) ([]string, string, error) {
+func (x *X) page(source, cursor string, size int, hasMedia map[string]bool) ([]string, string, error) {
 	if size < 5 || size > 100 {
 		return nil, "", ErrProvider
 	}
@@ -134,11 +134,11 @@ func (x *X) page(source, cursor string, size int, textOnly map[string]bool) ([]s
 	if cursor != "" {
 		q.Set("pagination_token", cursor)
 	}
-	if textOnly != nil {
+	if hasMedia != nil {
 		// Request attachment keys, not expanded users or media objects.
-		q.Set("tweet.fields", "attachments,referenced_tweets,text")
+		q.Set("tweet.fields", "attachments,text")
 	}
-	return x.linkPage("/users/"+x.Owner+path+"?"+q.Encode(), size, textOnly)
+	return x.linkPage("/users/"+x.Owner+path+"?"+q.Encode(), size, hasMedia)
 }
 
 // Compare the grant with the pinned owner and ask for the provider default
@@ -153,7 +153,7 @@ func (x *X) CheckBookmarks() ([]string, string, error) {
 	}
 	return x.linkPage("/users/"+x.Owner+"/bookmarks", 100, nil)
 }
-func (x *X) linkPage(endpoint string, size int, textOnly map[string]bool) ([]string, string, error) {
+func (x *X) linkPage(endpoint string, size int, hasMedia map[string]bool) ([]string, string, error) {
 	var r struct {
 		Data []struct {
 			ID          string
@@ -161,7 +161,6 @@ func (x *X) linkPage(endpoint string, size int, textOnly map[string]bool) ([]str
 			Attachments *struct {
 				Keys []string `json:"media_keys"`
 			}
-			References []struct{ Type string } `json:"referenced_tweets"`
 		}
 		Meta *struct {
 			Next  string `json:"next_token"`
@@ -172,7 +171,7 @@ func (x *X) linkPage(endpoint string, size int, textOnly map[string]bool) ([]str
 	if e := x.get(endpoint, &r); e != nil {
 		return nil, "", e
 	}
-	if r.Meta == nil || textOnly != nil && r.Meta.Count == nil || r.Meta.Count != nil && *r.Meta.Count != len(r.Data) || len(r.Errors) > 0 || len(r.Data) > size || len(r.Meta.Next) > 2048 {
+	if r.Meta == nil || hasMedia != nil && r.Meta.Count == nil || r.Meta.Count != nil && *r.Meta.Count != len(r.Data) || len(r.Errors) > 0 || len(r.Data) > size || len(r.Meta.Next) > 2048 {
 		return nil, "", ErrProvider
 	}
 	var ids []string
@@ -180,10 +179,14 @@ func (x *X) linkPage(endpoint string, size int, textOnly map[string]bool) ([]str
 		if !numeric.MatchString(p.ID) {
 			return nil, "", ErrProvider
 		}
-		if textOnly != nil {
-			// Incomplete or conflicting responses must not hide a possible attachment.
-			old, seen := textOnly[p.ID]
-			textOnly[p.ID] = (!seen || old) && p.Text != nil && p.Attachments == nil && len(p.References) == 0
+		if hasMedia != nil {
+			// Only positive keys can reopen a previous no-media decision.
+			// An ID alone is inconclusive. Keep a positive hint across both feeds.
+			if p.Attachments != nil && len(p.Attachments.Keys) > 0 {
+				hasMedia[p.ID] = true
+			} else if p.Text != nil && !hasMedia[p.ID] {
+				hasMedia[p.ID] = false
+			}
 		}
 		ids = append(ids, p.ID)
 	}

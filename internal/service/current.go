@@ -54,7 +54,7 @@ func (x *liveX) refresh(u *Account, c Command, r *xRecord, h *historyIndex, out 
 	api := x.client(u.tx, u.User, client, r)
 	quick := c.Value == "recent" && h.Current != nil
 	partial := false
-	textOnly := map[string]bool{}
+	hasMedia := map[string]bool{}
 	feeds := map[string][]string{}
 	window := map[string][]string{}
 	more := map[string]string{}
@@ -80,7 +80,7 @@ func (x *liveX) refresh(u *Account, c Command, r *xRecord, h *historyIndex, out 
 			}
 			r.Pages++
 			r.Budget.reserve("Refresh · "+src, pageCents, now)
-			ids, next, err := api.MembershipPage(src, cursor, textOnly)
+			ids, next, err := api.MembershipPage(src, cursor, hasMedia)
 			r.RetryAt = api.RetryAt
 			if errors.Is(err, contracts.ErrAuth) {
 				r.Token = contracts.Tokens{}
@@ -136,12 +136,12 @@ func (x *liveX) refresh(u *Account, c Command, r *xRecord, h *historyIndex, out 
 			task.Cursor = ""
 		}
 	}
-	for id, plain := range textOnly {
+	for id, media := range hasMedia {
 		row := h.row(id, "")
-		if plain && row.State == "indexed" {
+		if !media && row.State == "indexed" {
 			setState(row, "no-media", "No direct attachment")
 		}
-		if !plain && row.State == "no-media" {
+		if media && row.State == "no-media" {
 			setState(row, "indexed", "Check for attachments")
 		}
 	}

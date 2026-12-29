@@ -120,7 +120,7 @@ func TestRecentMediaFeed(t *testing.T) {
 			if q.Get("pagination_token") != "" {
 				return 200, `{"data":[{"id":"1"}],"meta":{"result_count":1}}`
 			}
-			return 200, `{"data":[{"id":"4","text":"photo","attachments":{"media_keys":["3_4"]}},{"id":"5","text":"text only"},{"id":"2","text":"old"}],"meta":{"result_count":3,"next_token":"older"}}`
+			return 200, `{"data":[{"id":"4","text":"photo","attachments":{"media_keys":["3_4"]}},{"id":"5","text":"text only"},{"id":"7","text":"reply","referenced_tweets":[{"type":"replied_to","id":"3"}]},{"id":"8","text":"poll","attachments":{"poll_ids":["123"]}},{"id":"9"},{"id":"2","text":"old"}],"meta":{"result_count":6,"next_token":"older"}}`
 		case "/2/users/11/bookmarks":
 			if fail {
 				return 503, ""
@@ -151,7 +151,8 @@ func TestRecentMediaFeed(t *testing.T) {
 	if s.x.read(tx, k, &h) != nil {
 		t.Fatal("read")
 	}
-	h.liveLinks("likes", []string{"2", "6"})
+	h.liveLinks("likes", []string{"2", "6", "9"})
+	setState(h.row("9", ""), "no-media", "No direct attachment")
 	if s.x.write(tx, k, &h) != nil || tx.Commit() != nil {
 		t.Fatal("seed")
 	}
@@ -167,6 +168,13 @@ func TestRecentMediaFeed(t *testing.T) {
 	}
 	if !got["4"] || got["5"] || !got["6"] || !got["1"] {
 		t.Fatal("wrong media candidates", got)
+	}
+	for _, check := range []uiSnapshot{snap, refresh("refresh", 200)} {
+		for _, r := range check.History.Rows {
+			if (r.Post == "7" || r.Post == "8" || r.Post == "9") && check.Queued[r.ID] {
+				t.Fatal("repeated non-media lookup", r.Post)
+			}
+		}
 	}
 	calls = 0
 	full := refresh("full", 200)
