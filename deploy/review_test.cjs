@@ -103,7 +103,7 @@ async function check(browser, width, height) {
   await page.getByText("Creator ID 12345").first().waitFor({timeout:3000});
   await page.locator(".poster").waitFor({timeout:3000});
   assert.equal(await button("Preview").count(),0);
-  await page.screenshot({path:"recovered-"+width+".png",fullPage:true});
+  await page.screenshot({path:"review-recovered-"+width+".png",fullPage:true});
   assert.deepEqual(errors, []);
   assert.equal(requests.filter(r => r.Op === "hydrate").length, 2);
   for (const full of [false,true]) {
