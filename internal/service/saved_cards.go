@@ -123,7 +123,7 @@ func (x *liveX) savedMedia(tx *sql.Tx, owner, id string, file contracts.XAttachm
 
 // Read only the index, never the media blobs, when building a queue snapshot.
 func savedKeys(tx *sql.Tx) (map[string]bool, error) {
-	rows, err := tx.Query("SELECT name FROM x_private WHERE name GLOB 'card:*' AND name NOT GLOB 'card:*:*'")
+	rows, err := tx.Query("SELECT name FROM x_private WHERE (name GLOB 'card:*' AND name NOT GLOB 'card:*:*') OR name GLOB 'immich:*'")
 	if err != nil {
 		return nil, err
 	}

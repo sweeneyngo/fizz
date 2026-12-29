@@ -38,3 +38,23 @@ The Pages workflow packages only index.html, app.css and app.js. Treat these fil
 1. Select GitHub Actions as the Pages source. Keep the inherited domain. Configure owner-only Access on www.ifuxyl.dev/fizz and all its descendants, including the API. Verify the exact allowed email and the apex redirect. Run `python3 deploy/pages.py check` to check anonymous redirects. This cannot verify who can sign in.
 2. From a clean checkout of current main with the owner signed in to gh, run `python3 deploy/publish.py`. The Mac checks Access before dispatch and after deployment because Cloudflare challenges hosted runners. The command grants a ten-minute release window for that commit and clears FIZZ_PAGES_READY on exit. Run only one release at a time. If interrupted, check Actions and remove the variable. Pushes and reruns cannot publish. A failed post-check does not roll back a live release. To withdraw it, unpublish in Pages settings.
 3. Until the server is connected the UI shows Server offline. Set FIZZ_PUBLIC_URL=https://www.ifuxyl.dev/fizz/ on the owner host. Route only POST /fizz/api through an authenticated private tunnel, preserving Host and Origin with caching disabled. For signed owner mode, route the UI and API together as described above. Check anonymous denial and verify sign-in without pairing.
+
+### Recover older library thumbnails
+
+On the owner server, temporarily add only `asset.view` to the existing
+Immich key. Verify a backup first. From the live deploy directory run
+
+```sh
+(
+  set -e
+  trap 'docker compose start fizz' EXIT
+  docker compose stop fizz
+  docker compose run --rm --no-deps -T fizz backfill-immich
+)
+```
+
+Remove the temporary permission after checking the counts. The command
+checks the owner, checksum and tag before saving each small thumbnail.
+It skips existing cards and makes no X requests. It never downloads
+originals or changes Immich. Recovered posters are encrypted in owner.db
+and excluded from owner-backup. Rerun after a restore if needed.

@@ -110,3 +110,20 @@ func (p *Personal) VerifiedTrashed(c *Client, asset, checksum string) bool {
 	}
 	return p.get(c, "/assets/"+asset, &a) == nil && a.ID == asset && a.OwnerID == p.Owner && a.Checksum == checksum && a.IsTrashed
 }
+
+type immichThumbnail []byte
+
+// Only retrieve the small thumbnail of a verified library copy. Client
+// rejects redirects, including a fallback to the original asset.
+func (p *Personal) LibraryThumbnail(c *Client, asset, checksum string, label domain.Label) ([]byte, error) {
+	if !p.library {
+		return nil, ErrProvider
+	}
+	ok, err := p.VerifyLabel(c, asset, checksum, label)
+	if err != nil || !ok {
+		return nil, ErrProvider
+	}
+	var img immichThumbnail
+	err = p.get(c, "/assets/"+asset+"/thumbnail?size=thumbnail", &img)
+	return img, err
+}

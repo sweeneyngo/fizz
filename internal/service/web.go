@@ -38,14 +38,14 @@ type uiRequest struct {
 	Nearby                           []string
 }
 type uiSnapshot struct {
-	Missing         map[string]bool
-	History         *HistoryReport
-	Revisions       map[string]string
-	Queued          map[string]bool
-	Refreshed       time.Time
-	Thumbnails      bool
-	Reserved, Pages int
-	Expires         time.Time
+	Missing, Recovered map[string]bool
+	History            *HistoryReport
+	Revisions          map[string]string
+	Queued             map[string]bool
+	Refreshed          time.Time
+	Thumbnails         bool
+	Reserved, Pages    int
+	Expires            time.Time
 }
 
 func (s *Server) pairUI(w http.ResponseWriter, actor string, session []byte, code string, thumbs bool) {
@@ -188,11 +188,15 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			return
 		}
 		missing := map[string]bool{}
+		recovered := map[string]bool{}
 		versions := map[string]string{}
 		queued := map[string]bool{}
 		for _, row := range out.History.Rows {
 			if row.Key != "" && (!available[cardKey(record.Owner, row.Post)] || row.State == "attention" && row.Reason != "check-destination") {
 				missing[row.ID] = true
+				if a.thumbnails && available[recoveryKey(ledger[row.Post+"/"+row.Key], record.Owner, &row)] {
+					recovered[row.ID] = true
+				}
 			}
 			versions[row.ID] = hex.EncodeToString(h.uiRevision(&row))
 			if !h.inactive(&row) && queueState(row.State) {
@@ -209,7 +213,7 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 		if record.Day != now.UTC().Format(time.DateOnly) {
 			record.Pages = 0
 		}
-		send(uiSnapshot{Missing: missing, History: out.History, Revisions: versions, Queued: queued, Refreshed: h.Refreshed, Thumbnails: a.thumbnails && h.Current != nil, Reserved: record.Budget.ReservedCents, Pages: record.Pages, Expires: a.expires})
+		send(uiSnapshot{Missing: missing, Recovered: recovered, History: out.History, Revisions: versions, Queued: queued, Refreshed: h.Refreshed, Thumbnails: a.thumbnails && h.Current != nil, Reserved: record.Budget.ReservedCents, Pages: record.Pages, Expires: a.expires})
 	case "hydrate":
 		if !a.thumbnails || h.Current == nil {
 			http.Error(w, "Refresh links and enable thumbnails first.", 403)
@@ -225,7 +229,7 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			http.Error(w, "Refresh current links before loading thumbnails.", 409)
 			return
 		}
-		s.webMedia(w, tx, h, record.Owner, req.ID, true)
+		s.webMedia(w, tx, h, ledger, record.Owner, req.ID, true)
 	case "detail":
 		var out Response
 		if h.report(Command{Value: "detail", ID: req.ID}, &out) != nil {
@@ -275,7 +279,7 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			return
 		}
 		if cmd.Value == "preview" {
-			s.webMedia(w, tx, h, record.Owner, cmd.ID, false)
+			s.webMedia(w, tx, h, ledger, record.Owner, cmd.ID, false)
 			return
 		}
 		cmd.Confirm = true
