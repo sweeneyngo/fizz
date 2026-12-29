@@ -41,5 +41,5 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Operation failed. Check private keys, owner state, permissions and fresh output path.")
 		os.Exit(1)
 	}
-	fmt.Printf("Snapshot %s · %d history records · %d tracked copies · %d cents reserved\n", info.Created.Format(time.RFC3339), info.Entries, info.Copies, info.ReservedCents)
+	fmt.Printf("Snapshot %s · %d history records · %d tracked copies · %d saved posts · %d saved thumbnails · %d Immich thumbnails · %d cents reserved\n", info.Created.Format(time.RFC3339), info.Entries, info.Copies, info.Posts, info.Thumbnails, info.Recovered, info.ReservedCents)
 }

@@ -88,25 +88,37 @@ func (s *Server) importDetails(u *Account, owner string, ids []string, limit, pa
 
 // A first approved original and a small poster have independent keys. Never
 // return a full file for a thumbnail or use stored bytes across X owners.
-func (x *liveX) savedMedia(tx *sql.Tx, owner, id string, file contracts.XAttachment, thumb bool) ([]byte, error) {
+func mediaKey(owner, id, file string, thumb bool) string {
 	kind := "original"
 	if thumb {
 		kind = "thumbnail"
 	}
-	key := cardKey(owner, id) + ":" + kind + ":" + providers.Sum([]byte(file.Key))
+	return cardKey(owner, id) + ":" + kind + ":" + providers.Sum([]byte(file))
+}
+
+// Backups can only use this local read. A cache miss never calls a provider.
+func (x *liveX) localMedia(tx *sql.Tx, key string) ([]byte, error) {
 	var encrypted []byte
 	err := tx.QueryRow("SELECT sealed FROM x_private WHERE name=?", key).Scan(&encrypted)
+	if err != nil {
+		return nil, err
+	}
+	return x.vault.OpenBytes(key, "x-media-v1", encrypted)
+}
+func (x *liveX) storeMedia(tx *sql.Tx, key string, data []byte) error {
+	_, err := tx.Exec("INSERT INTO x_private(name,sealed) VALUES(?,?)", key, x.vault.SealBytes(key, "x-media-v1", data))
+	return err
+}
+
+func (x *liveX) savedMedia(tx *sql.Tx, owner, id string, file contracts.XAttachment, thumb bool) ([]byte, error) {
+	key := mediaKey(owner, id, file.Key, thumb)
+	data, err := x.localMedia(tx, key)
 	if err == nil {
-		data, err := x.vault.OpenBytes(key, "x-media-v1", encrypted)
-		if err != nil {
-			return nil, internal
-		}
 		return data, nil
 	}
 	if err != sql.ErrNoRows {
 		return nil, internal
 	}
-	var data []byte
 	if thumb {
 		data, err = file.Thumbnail(x.transport)
 	} else {
@@ -115,7 +127,7 @@ func (x *liveX) savedMedia(tx *sql.Tx, owner, id string, file contracts.XAttachm
 	if err != nil {
 		return nil, errSavedMedia
 	}
-	if _, err = tx.Exec("INSERT INTO x_private(name,sealed) VALUES(?,?)", key, x.vault.SealBytes(key, "x-media-v1", data)); err != nil {
+	if x.storeMedia(tx, key, data) != nil {
 		return nil, internal
 	}
 	return data, nil

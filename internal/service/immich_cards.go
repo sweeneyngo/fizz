@@ -19,7 +19,11 @@ func recoveryKey(v *xCopy, owner string, row *HistoryRow) string {
 	if v == nil || !v.Direct || !v.Verified || !v.ActionSince.IsZero() || v.XOwner != owner || row.State != "imported" || v.Post != row.Post || v.Key != row.Key || v.Asset == "" || v.Checksum == "" {
 		return ""
 	}
-	return "immich:" + providers.Sum([]byte(strings.Join([]string{owner, v.Post, v.Key, v.Author, v.Origin, v.Owner, v.Asset, v.Checksum, string(v.Label)}, "\x00")))
+	return v.posterKey()
+}
+
+func (v *xCopy) posterKey() string {
+	return "immich:" + providers.Sum([]byte(strings.Join([]string{v.XOwner, v.Post, v.Key, v.Author, v.Origin, v.Owner, v.Asset, v.Checksum, string(v.Label)}, "\x00")))
 }
 
 type BackfillCounts struct{ Stored, Existing, Skipped, Authors, Named int }

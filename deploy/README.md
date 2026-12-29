@@ -57,4 +57,8 @@ Remove the temporary permission after checking the counts. The command
 checks the owner, checksum and tag before saving each small thumbnail.
 It skips existing cards and makes no X requests. It never downloads
 originals or changes Immich. Recovered posters are encrypted in owner.db
-and excluded from owner-backup. Rerun after a restore if needed.
+and included in new owner backups along with saved post and creator details
+and cached thumbnails. Both backup containers run without a network.
+Check the counts printed by export and restore. No Immich permission
+change is needed to restore these cards. Older backups lack the cards
+and may need the recovery command above.
