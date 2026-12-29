@@ -12,12 +12,14 @@ Sign in through Cloudflare Access from your phone or computer. The server runs F
 | --- | --- |
 | **Refresh links** | The first check covers both feeds. Later checks stop after a page overlaps the previous window. Choose **Full refresh including removals** to check older posts. Daily checks are off. |
 | **Queue** | Review one item at a time or switch to **List** to filter by source and status. Open **…** for Details and Activity. |
-| **Open on X** or **Preview** | Visit the original post or tap to load a full preview in Fizz. Closing the preview releases the browser copy. Previewing alone never imports a file. |
+| **Open on X** or **Preview** | Visit the original post or tap to load a full preview in Fizz. Closing the preview releases the browser copy. The private server keeps an encrypted copy for subsequent previews and imports. Previewing alone never imports a file. |
 | **SFW** or **NSFW** | Tap a tag once to approve and start the individual import. The original goes into your Immich timeline with its metadata and any audio. No album is required. |
 | **Skip** | Record the decision without changing X. You can reopen a skipped item while it is current. |
 | **Usage** | See estimated resource charges, the monthly spend you enter and the local request budget separately. Open the app with `#usage` to avoid thumbnail requests. |
 
-Fizz skips text-only posts using attachment fields from the feeds. The signed-in session reuses small thumbnails and creator details for up to ten minutes. Previews and imports still verify the source. When you reach a link, Fizz looks up details for up to five queued posts at once. Visible thumbnails can load automatically, may contain sensitive material and can use X credits. Full previews and imports each require approval. Fizz never unlikes or unbookmarks posts.
+Fizz skips text-only posts using attachment fields from the feeds. Checking feeds and inspecting new links can use X credits. Fizz saves the first public response for each eligible post, including creator details and media references, in the encrypted owner database. It fetches the small thumbnail when shown and the original only on an approved preview or transfer. Each file is encrypted separately and reused across sessions and restarts. Visible thumbnails can contain sensitive material. Fizz never unlikes or unbookmarks posts.
+
+Saved cards are snapshots. They can become stale. No scheduled checks run. Use the original link to review changes. An expired media link or missing snapshot will not trigger a paid fallback. Older items without saved details are marked unavailable. The Fizz recovery archive excludes these snapshots and files. Keep the server database and its key protected and back up Immich separately.
 
 ## What stays in the queue?
 
@@ -63,8 +65,8 @@ The Docker setup keeps files in a local volume and runs the classifier on CPU. I
 Once the [Mac service](local/README.md) has an admin login and a connected X account, open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run the command shown in your own tab, then select **Check pairing**. Pairing replaces the previous grant. Shift+Escape locks the tab. A grant ends after 12 hours, a server restart or expiry of the admin login.
 
 - With `local/fizz admin ui CODE --thumbnails`, visible current attachments can load sensitive thumbnails automatically. Uncheck the option before pairing or omit the flag to browse locally without automatic X reads.
-- **Preview** authorizes downloading one photo or video for this tab. Playback starts muted. Close the preview to release it. No preview is added to Immich. Full previews use the existing 128 MiB media limit.
-- Reload the page to pick up CLI changes. **Refresh links** checks membership on X after confirmation. X metadata reads, including those for thumbnails and previews, use the same $10 monthly and 500 daily local ceilings. Nothing runs on a schedule.
+- **Preview** authorizes saving one encrypted photo or video on the Fizz server. Playback starts muted. Close the preview to release it. No preview is added to Immich. Full previews use the existing 128 MiB media limit.
+- Reload the page to pick up CLI changes. **Refresh links** checks membership on X after confirmation. Feed and new post reads use the same $10 monthly and 500 daily local ceilings. Nothing runs on a schedule.
 - **Details** shows the local ID, classification, source link and last full check. Past entries stay in history without automatic media requests.
 
 Review the attachment and rights before confirming any download. Choosing a label approves the download and saves the original with that label after local inspection. A retry can resume a transfer. Approvals expire after two minutes and work once.

@@ -312,7 +312,13 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	if !p.IsLibrary() && len(tracked) > 20 {
 		return errors.New("this pilot tracks at most 20 source posts")
 	}
-	data, e := a.file.Download(s.x.transport)
+	var data []byte
+	var e error
+	if a.row != nil {
+		data, e = s.x.savedMedia(u.tx, a.owner, a.post.ID, a.file, false)
+	} else {
+		data, e = a.file.Download(s.x.transport)
+	}
 	if e != nil {
 		return e
 	}

@@ -87,6 +87,7 @@ func TestUsageComparison(t *testing.T) {
 
 func TestUsageReturnedResources(t *testing.T) {
 	s, _ := previewFixture(t, []byte("0000ftypisom"))
+	saveFixturePost(t, s)
 	b := pairWithPosters(t, s, true)
 	var snap uiSnapshot
 	b.send(uiRequest{Op: "read"}, 200, &snap)
@@ -102,8 +103,8 @@ func TestUsageReturnedResources(t *testing.T) {
 		}
 	}
 	w := b.send(uiRequest{Op: "usage"}, 200, &view)
-	if view.Report.EstimatedMicros != 20000 || view.Report.ReservedCents != 6 || len(view.Report.Resources) != 3 {
-		t.Fatal("expected a single post, user and media charge across two lookups", view)
+	if view.Report.EstimatedMicros != 20000 || view.Report.ReservedCents != 3 || len(view.Report.Resources) != 3 {
+		t.Fatal("expected a single post, user and media charge across inspection, thumbnail and preview", view)
 	}
 	if strings.Contains(w.Body.String(), "kaijo") || strings.Contains(w.Body.String(), "7_2") {
 		t.Fatal("leaked resource identifiers")

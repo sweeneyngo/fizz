@@ -24,6 +24,9 @@ func NewVault(key []byte) (Vault, error) {
 }
 func (v Vault) Seal(owner, provider string, t any) []byte {
 	b, _ := json.Marshal(t)
+	return v.SealBytes(owner, provider, b)
+}
+func (v Vault) SealBytes(owner, provider string, b []byte) []byte {
 	return v.aead.Seal(nil, nil, b, []byte(owner+"\x00"+provider))
 }
 func (v Vault) Open(owner, provider string, b []byte) (Tokens, error) {
@@ -32,9 +35,13 @@ func (v Vault) Open(owner, provider string, b []byte) (Tokens, error) {
 	return t, err
 }
 func (v Vault) Decode(owner, provider string, b []byte, target any) error {
-	p, e := v.aead.Open(nil, nil, b, []byte(owner+"\x00"+provider))
+	p, e := v.OpenBytes(owner, provider, b)
 	if e != nil || json.Unmarshal(p, target) != nil {
 		return ErrAuth
 	}
 	return nil
+}
+
+func (v Vault) OpenBytes(owner, provider string, b []byte) ([]byte, error) {
+	return v.aead.Open(nil, nil, b, []byte(owner+"\x00"+provider))
 }

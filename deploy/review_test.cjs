@@ -15,6 +15,7 @@ async function check(browser, width, height) {
   const empty = Array.from({length:5}, (_,i) => ({...rows[0],ID:"plain"+i,Post:String(200+i)}));
   rows.unshift(...empty);
   const requests = [], errors = [];
+  const legacy = rows[rows.length - 1];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
     const req = route.request();
@@ -30,7 +31,7 @@ async function check(browser, width, height) {
     const body = req.postDataJSON();
     requests.push(body);
     if (body.Op === "read") return route.fulfill({json: {
-      Thumbnails: true, Refreshed:"2026-12-27T13:00:00Z", History: {Rows: rows}, Queued: Object.fromEntries(rows.map(r => [r.ID, true])),
+      Missing:{[legacy.ID]:true}, Thumbnails: true, Refreshed:"2026-12-27T13:00:00Z", History: {Rows: rows}, Queued: Object.fromEntries(rows.map(r => [r.ID, true])),
       Revisions: {}, Expires: new Date(Date.now() + 600000).toISOString(),
     }});
     if (body.Op === "hydrate") {
@@ -91,6 +92,9 @@ async function check(browser, width, height) {
   await button("Single view").click();
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/152");
   assert.ok(await button("Next item").isDisabled());
+  await page.getByText(/No saved details for this item/).waitFor();
+  assert.equal(await button("Preview").count(),0);
+  assert.ok(!requests.some(r=>r.Op==="thumbnail" && r.ID===legacy.ID));
   await button("Previous item").click();
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/151");
   assert.deepEqual(errors, []);
