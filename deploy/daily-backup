@@ -1,0 +1,27 @@
+#!/bin/sh
+# Run from the current release's deploy directory. The host lock also
+# covers the success marker and any overlap with the next hourly retry.
+set -eu
+umask 077
+: "${FIZZ_STATE:?set FIZZ_STATE to the absolute private state directory}"
+case "$FIZZ_STATE" in /*) ;; *) exit 2;; esac
+exec 9>"$FIZZ_STATE/daily.lock"
+flock -n 9 || exit 1
+today=$(date -u +%F)
+marker="$FIZZ_STATE/daily.verified"
+if [ -f "$marker" ] && [ "$(cat "$marker")" = "$today" ]; then
+  exit 0
+fi
+trap 'logger -t fizz-backup "Daily backup failed. Check the private daily.log file."' EXIT
+image=$(docker compose config --images fizz)
+case "$image" in fizz-owner:*) ;; *) exit 1;; esac
+docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
+  --mount "type=bind,src=$FIZZ_STATE/data,dst=/data,readonly" \
+  --mount "type=bind,src=$FIZZ_STATE/keys,dst=/keys,readonly" \
+  --mount "type=bind,src=$FIZZ_STATE/backups,dst=/backups" \
+  --entrypoint fizz-backup "$image" --db /data/owner.db --key /keys/server.key \
+  --recovery-key /keys/recovery.key --archive /backups daily >"$FIZZ_STATE/daily.log" 2>&1
+printf '%s\n' "$today" >"$marker"
+trap - EXIT
+logger -t fizz-backup "Verified $today UTC daily backup and applied retention."
