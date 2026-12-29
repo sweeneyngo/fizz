@@ -42,7 +42,7 @@ async function check(browser, width, height) {
       return route.fulfill({json:true});
     }
     if (body.Op === "thumbnail") return route.fulfill({
-      contentType:"image/png", headers:{"X-Fizz-Text":"Blue+sky+%26+sea"},
+      contentType:"image/png", headers:{"X-Fizz-Text":"Blue+sky+%26+sea","X-Fizz-Name":"Kai+%26+Jo","X-Fizz-Handle":"kaijo"},
       body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
     });
     if (body.Op === "confirm") {
@@ -61,6 +61,9 @@ async function check(browser, width, height) {
   const button = name => page.getByRole("button", {name, exact: true});
   const source = page.locator(".source-link");
   await page.getByText("Blue sky & sea").waitFor();
+  await page.getByRole("heading", {name:"Kai & Jo"}).waitFor();
+  await page.locator("#detail").getByText("@kaijo", {exact:true}).waitFor();
+  assert.equal(requests.filter(r => r.Op === "thumbnail").length, 1);
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/100");
   assert.equal(await page.locator(".entry:visible").count(), 0);
   assert.equal(await page.evaluate(async () => {

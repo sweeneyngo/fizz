@@ -30,7 +30,7 @@ func previewFixture(t *testing.T, clip []byte) (*Server, *int) {
 				t.Error("requested past post")
 				return 400, ""
 			}
-			return 200, `{"data":[{"id":"1","text":"Hello world","author_id":"4","edit_history_tweet_ids":["1"],"attachments":{"media_keys":["7_2"]}}],"includes":{"users":[{"id":"4","protected":false}],"media":[{"media_key":"7_2","type":"video","preview_image_url":"https://pbs.twimg.com/ext_tw_video_thumb/2/pu/img/example.jpg","variants":[{"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/2/test.mp4"}]}]}}`
+			return 200, `{"data":[{"id":"1","text":"Hello world","author_id":"4","edit_history_tweet_ids":["1"],"attachments":{"media_keys":["7_2"]}}],"includes":{"users":[{"id":"4","name":"Kai & Jo","username":"kaijo","protected":false}],"media":[{"media_key":"7_2","type":"video","preview_image_url":"https://pbs.twimg.com/ext_tw_video_thumb/2/pu/img/example.jpg","variants":[{"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/2/test.mp4"}]}]}}`
 		case "pbs.twimg.com":
 			if r.Header.Get("Authorization") != "" || r.URL.Query().Get("name") != "small" {
 				t.Error("unsafe thumbnail")
@@ -204,6 +204,9 @@ func TestQueueDetails(t *testing.T) {
 			continue
 		}
 		w := b.send(uiRequest{Op: "thumbnail", ID: row.ID}, 200, nil)
+		if w.Header().Get("X-Fizz-Name") != "Kai+%26+Jo" || w.Header().Get("X-Fizz-Handle") != "kaijo" {
+			t.Fatal("creator was lost")
+		}
 		if w.Header().Get("X-Fizz-Text") != "Hello+world" {
 			t.Fatal("missing post text")
 		}
