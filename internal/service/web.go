@@ -201,6 +201,12 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			record.Pages = 0
 		}
 		send(uiSnapshot{out.History, versions, queued, h.Refreshed, a.thumbnails && h.Current != nil, record.Budget.ReservedCents, record.Pages, a.expires})
+	case "hydrate":
+		if !a.thumbnails || h.Current == nil {
+			http.Error(w, "Refresh links and enable thumbnails first.", 403)
+			return
+		}
+		s.queueDetails(w, tx, a, h, record.Owner, ledger, req)
 	case "thumbnail":
 		if !a.thumbnails {
 			http.Error(w, "Thumbnails disabled.", 403)
@@ -210,7 +216,7 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			http.Error(w, "Refresh current links before loading thumbnails.", 409)
 			return
 		}
-		s.webMedia(w, tx, h, record.Owner, req.ID, req.Nearby, true)
+		s.webMedia(w, tx, a, h, record.Owner, req.ID, req.Nearby, true)
 	case "detail":
 		var out Response
 		if h.report(Command{Value: "detail", ID: req.ID}, &out) != nil {
@@ -260,7 +266,7 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			return
 		}
 		if cmd.Value == "preview" {
-			s.webMedia(w, tx, h, record.Owner, cmd.ID, nil, false)
+			s.webMedia(w, tx, a, h, record.Owner, cmd.ID, nil, false)
 			return
 		}
 		cmd.Confirm = true
@@ -270,12 +276,22 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			return
 		}
 		if err != nil {
-			http.Error(w, err.Error(), 400)
+			http.Error(w, actionError(err, cmd.Value), 400)
 			return
 		}
 		if out.Usage != nil {
 			send(map[string]string{"message": "Saved X spend locally."})
 			return
+		}
+		switch cmd.Value {
+		case "skip":
+			out.Message = "Skipped. You can reopen this item from History."
+		case "reopen":
+			out.Message = "Returned to the queue."
+		case "refresh":
+			out.Message = "Updated your likes and bookmarks."
+		case "inspect":
+			out.Message = "Checked the post for attachments."
 		}
 		send(map[string]string{"message": out.Message})
 	default:
@@ -334,7 +350,7 @@ func uiCommand(req uiRequest, h *historyIndex) (Command, error) {
 			return cmd, nil
 		}
 	case "resolve":
-		if row.Key != "" && row.State == "review" && req.Label.Confirmed() {
+		if canLabel(row) && req.Label.Confirmed() {
 			cmd.Label = req.Label
 			return cmd, nil
 		}
