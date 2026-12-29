@@ -239,7 +239,7 @@ async function api(Op, params = {}, photo = null) {
     body: JSON.stringify({ Op, ...params }),
   });
   if (
-    !/^(application\/json|image\/(jpeg|png)|video\/mp4|text\/plain)(;|$)/i.test(
+    !/^(application\/json|image\/(jpeg|png|webp)|video\/mp4|text\/plain)(;|$)/i.test(
       res.headers.get("Content-Type") || "",
     ) ||
     res.status === 405 ||
@@ -250,7 +250,7 @@ async function api(Op, params = {}, photo = null) {
   if (Op === "thumbnail") {
     const field = key => new URLSearchParams("v=" + (res.headers.get("X-Fizz-" + key) || "")).get("v");
     if (photo && photos.get(params.ID) === photo && res.headers.has("X-Fizz-Text")) {
-      Object.assign(photo, { text: field("Text"), name: field("Name"), handle: field("Handle") });
+      Object.assign(photo, { text: field("Text"), name: field("Name"), handle: field("Handle"), author: field("Author") });
       paintCreator(params.ID, photo);
     }
   }
@@ -261,7 +261,7 @@ async function api(Op, params = {}, photo = null) {
     }
     throw new Error((await res.text()).trim());
   }
-  if (/^(image\/(jpeg|png)|video\/mp4)$/.test(res.headers.get("Content-Type")))
+  if (/^(image\/(jpeg|png|webp)|video\/mp4)$/.test(res.headers.get("Content-Type")))
     return res.blob();
   return res.json();
 }
@@ -512,7 +512,7 @@ function paintCreator(id, item) {
   if (entry && (handle || item.name)) entry.textContent = handle || item.name;
   if (selected?.ID !== id || !$("postTitle")) return;
   $("postTitle").textContent = item.name || handle || nameOf(selected);
-  $("creatorHandle").textContent = item.name ? handle : "";
+  $("creatorHandle").textContent = item.name && handle ? handle : item.author ? "Creator ID " + item.author : "";
   $("postText").textContent = item.text || "";
 }
 function paintPhoto(id, url) {
@@ -560,7 +560,7 @@ async function requestPhotos(ids) {
 function loadPhotos(list) {
   visible.disconnect();
   if (!snap.Thumbnails) return;
-  const ids = new Set(list.filter(eligible).map((r) => r.ID));
+  const ids = new Set(list.filter(r => eligible(r) || snap.Recovered?.[r.ID]).map((r) => r.ID));
   for (const el of $("rows").querySelectorAll(".entry")) {
     const id = el.dataset.id;
     if (!ids.has(id)) continue;
@@ -618,7 +618,7 @@ function detail(r) {
  <div id="creatorHandle" class="hint"></div>
  <p dir="auto" id="postText" class="post-text"></p>
  ${link}
- <p id="photoStatus" class="hint">${snap.Missing?.[r.ID] ? "No saved details for this item. Fizz won’t request them again." : photos.get(r.ID)?.error ? "Thumbnail unavailable. Open the post on X before choosing a label." : ""}</p>
+ <p id="photoStatus" class="hint">${snap.Recovered?.[r.ID] ? "Saved thumbnail from Immich. Post text wasn’t stored." : snap.Missing?.[r.ID] ? "No saved details for this item. Fizz won’t request them again." : photos.get(r.ID)?.error ? "Thumbnail unavailable. Open the post on X before choosing a label." : ""}</p>
  ${operations(r)}
  <details class="notes">
  <summary aria-label="Details and activity" title="Details and activity">•••</summary>

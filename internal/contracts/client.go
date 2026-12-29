@@ -82,6 +82,18 @@ func (c *Client) do(method, endpoint, kind, header, key string, body io.Reader, 
 		c.RetryAt = time.Now().Add(delay)
 		return ErrRate
 	case 200, 201:
+		if thumb, ok := out.(*immichThumbnail); ok {
+			data, err := io.ReadAll(io.LimitReader(res.Body, (2<<20)+1))
+			if err != nil || len(data) > 2<<20 {
+				return ErrProvider
+			}
+			switch http.DetectContentType(data) {
+			case "image/jpeg", "image/png", "image/webp":
+				*thumb = data
+				return nil
+			}
+			return ErrProvider
+		}
 		data, e := io.ReadAll(io.LimitReader(res.Body, 2<<20))
 		if e == nil && json.Unmarshal(data, out) == nil {
 			return nil

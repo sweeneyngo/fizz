@@ -19,13 +19,34 @@ func canPreview(row *HistoryRow) bool {
 
 // A card can only use saved metadata. An absent or damaged snapshot must
 // never turn a page view, preview or retry into a paid X API call.
-func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, owner, id string, thumbnail bool) {
+func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, ledger copyLedger, owner, id string, thumbnail bool) {
 	row := h.find(id)
-	if !canPreview(row) || h.currentSources(row) == "" {
+	if !canPreview(row) {
 		http.Error(w, "Preview unavailable for this entry.", 409)
 		return
 	}
 	if mediaAccount(w, tx) == nil {
+		return
+	}
+	if thumbnail {
+		v := ledger[row.Post+"/"+row.Key]
+		card, err := s.recovered(tx, owner, row, v)
+		if err == nil {
+			w.Header().Set("X-Fizz-Author", url.QueryEscape(v.Author))
+			w.Header().Set("X-Fizz-Name", url.QueryEscape(card.Name))
+			w.Header().Set("X-Fizz-Handle", url.QueryEscape(card.Handle))
+			w.Header().Set("X-Fizz-Text", "")
+			w.Header().Set("Content-Type", http.DetectContentType(card.Image))
+			w.Write(card.Image)
+			return
+		}
+		if err != sql.ErrNoRows {
+			http.Error(w, errMissingCard.Error(), 409)
+			return
+		}
+	}
+	if h.currentSources(row) == "" {
+		http.Error(w, "Preview unavailable for this entry.", 409)
 		return
 	}
 	post, file, err := s.x.savedAttachment(tx, owner, row)

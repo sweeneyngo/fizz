@@ -71,6 +71,17 @@ func main() {
 		log.Fatal("check restored owner database, key and public HTTPS origin")
 	}
 	defer h.Close()
+	if flag.NArg() != 0 {
+		if flag.NArg() != 1 || flag.Arg(0) != "backfill-immich" {
+			log.Fatal("unknown command")
+		}
+		counts, err := h.BackfillImmich()
+		if err != nil {
+			log.Fatal("Immich backfill stopped. Check the owner, library and key permissions.")
+		}
+		fmt.Printf("Stored %d, already saved %d, skipped %d, creator IDs %d, named creators %d.\n", counts.Stored, counts.Existing, counts.Skipped, counts.Authors, counts.Named)
+		return
+	}
 	team, aud, email := os.Getenv("FIZZ_ACCESS_TEAM"), os.Getenv("FIZZ_ACCESS_AUD"), os.Getenv("FIZZ_ACCESS_EMAIL")
 	access := team != "" || aud != "" || email != ""
 	if access && h.RequireAccess(team, aud, email) != nil {

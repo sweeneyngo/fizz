@@ -16,6 +16,7 @@ async function check(browser, width, height) {
   rows.unshift(...empty);
   const requests = [], errors = [];
   const legacy = rows[rows.length - 1];
+  const restored = Object.assign(rows.at(-2), {State:"imported", CurrentSources:"", Destination:"library", Label:"SFW"});
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
     const req = route.request();
@@ -31,7 +32,7 @@ async function check(browser, width, height) {
     const body = req.postDataJSON();
     requests.push(body);
     if (body.Op === "read") return route.fulfill({json: {
-      Missing:{[legacy.ID]:true}, Thumbnails: true, Refreshed:"2026-12-27T13:00:00Z", History: {Rows: rows}, Queued: Object.fromEntries(rows.map(r => [r.ID, true])),
+      Recovered:{[restored.ID]:true}, Missing:{[restored.ID]:true,[legacy.ID]:true}, Thumbnails: true, Refreshed:"2026-12-27T13:00:00Z", History: {Rows: rows}, Queued: Object.fromEntries(rows.filter(r=>r!==restored).map(r => [r.ID, true])),
       Revisions: {}, Expires: new Date(Date.now() + 600000).toISOString(),
     }});
     if (body.Op === "hydrate") {
@@ -43,7 +44,7 @@ async function check(browser, width, height) {
       return route.fulfill({json:true});
     }
     if (body.Op === "thumbnail") return route.fulfill({
-      contentType:"image/png", headers:{"X-Fizz-Text":"Blue+sky+%26+sea","X-Fizz-Name":"Kai+%26+Jo","X-Fizz-Handle":"kaijo"},
+      contentType:"image/png", headers:body.ID===restored.ID?{"X-Fizz-Text":"","X-Fizz-Author":"12345"}:{"X-Fizz-Text":"Blue+sky+%26+sea","X-Fizz-Name":"Kai+%26+Jo","X-Fizz-Handle":"kaijo"},
       body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
     });
     if (body.Op === "confirm") {
@@ -95,8 +96,14 @@ async function check(browser, width, height) {
   await page.getByText(/No saved details for this item/).waitFor();
   assert.equal(await button("Preview").count(),0);
   assert.ok(!requests.some(r=>r.Op==="thumbnail" && r.ID===legacy.ID));
-  await button("Previous item").click();
+  await page.locator('#nav [data-page="2"]').click();
+  await page.locator("#filter").selectOption("imported");
+  await page.locator(".entry").click();
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/151");
+  await page.getByText("Creator ID 12345").first().waitFor({timeout:3000});
+  await page.locator(".poster").waitFor({timeout:3000});
+  assert.equal(await button("Preview").count(),0);
+  await page.screenshot({path:"recovered-"+width+".png",fullPage:true});
   assert.deepEqual(errors, []);
   assert.equal(requests.filter(r => r.Op === "hydrate").length, 2);
   for (const full of [false,true]) {
