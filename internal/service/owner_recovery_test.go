@@ -48,6 +48,18 @@ func TestOwnerRecovery(t *testing.T) {
 	if tx.Commit() != nil {
 		t.Fatal("commit")
 	}
+	// A pre-card archive must remain restorable with the new binary.
+	sourceVault, _ := vaultAt(key)
+	archiveVault, _ := vaultAt(recovery)
+	tx, _ = s.db.Begin()
+	old, e := snapshot(tx, sourceVault)
+	tx.Rollback()
+	if e != nil || saveNew(dir+"/legacy", archiveVault.Seal("admin", legacyArchivePurpose, old)) != nil {
+		t.Fatal("legacy archive")
+	}
+	if info, e := RestoreOwner(dir+"/legacy", recovery, next, dir+"/legacy.db"); e != nil || info.Entries != 1 || info.Posts != 0 {
+		t.Fatal("legacy restore", e)
+	}
 	before, e := BackupOwner(src, key, recovery, backup)
 	if e != nil || before.Entries != 1 {
 		t.Fatal(e)

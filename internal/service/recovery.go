@@ -14,7 +14,8 @@ import (
 	"github.com/sweeneyngo/fizz/internal/contracts"
 )
 
-const archivePurpose = "fizz-owner-archive-v1"
+const legacyArchivePurpose = "fizz-owner-archive-v1"
+const archivePurpose = "fizz-owner-archive-v2"
 
 var invalidBackup = errors.New("invalid owner backup, key or source state")
 
@@ -27,15 +28,20 @@ type ownerArchive struct {
 	History  historyIndex
 	Copies   copyLedger
 	Paused   bool
+	Cards    cardArchive
 }
 
 type BackupInfo struct {
 	Created                        time.Time
 	Entries, Copies, ReservedCents int
+	Posts, Thumbnails, Recovered   int
 }
 
 func (a *ownerArchive) info() BackupInfo {
-	return BackupInfo{a.Created, len(a.History.Rows), len(a.Copies), a.X.Budget.ReservedCents}
+	return BackupInfo{
+		Created: a.Created, Entries: len(a.History.Rows), Copies: len(a.Copies), ReservedCents: a.X.Budget.ReservedCents,
+		Posts: len(a.Cards.Posts), Thumbnails: len(a.Cards.Posters), Recovered: len(a.Cards.Recovered),
+	}
 }
 
 func (a *ownerArchive) valid() bool {
@@ -138,10 +144,13 @@ func BackupOwner(dbPath, keyPath, recoveryPath, out string) (BackupInfo, error) 
 	if e != nil {
 		return empty, e
 	}
+	if e = a.readCards(tx, v); e != nil {
+		return empty, e
+	}
 	tx.Rollback()
 	sealed := recovery.Seal("admin", archivePurpose, a)
 	var verified ownerArchive
-	if recovery.Decode("admin", archivePurpose, sealed, &verified) != nil || !verified.valid() {
+	if recovery.Decode("admin", archivePurpose, sealed, &verified) != nil || !verified.valid() || !reflect.DeepEqual(verified.Cards, a.Cards) {
 		return empty, invalidBackup
 	}
 	return a.info(), saveNew(out, sealed)
@@ -163,7 +172,14 @@ func RestoreOwner(archive, recoveryPath, keyPath, dbPath string) (BackupInfo, er
 		return empty, e
 	}
 	var a ownerArchive
-	if recovery.Decode("admin", archivePurpose, sealed, &a) != nil || !a.valid() {
+	// Older archives have no cards. A new purpose stops older tools from
+	// silently discarding the cards in a new backup.
+	if recovery.Decode("admin", archivePurpose, sealed, &a) != nil {
+		if recovery.Decode("admin", legacyArchivePurpose, sealed, &a) != nil {
+			return empty, invalidBackup
+		}
+	}
+	if !a.valid() {
 		return empty, invalidBackup
 	}
 	f, e := os.CreateTemp(filepath.Dir(dbPath), ".restore-*.db")
@@ -210,9 +226,12 @@ func restoreDB(path string, a ownerArchive, v contracts.Vault) error {
 			return invalidBackup
 		}
 	}
+	if e = a.writeCards(tx, &x); e != nil {
+		return e
+	}
 	check, e := snapshot(tx, v)
 	check.Created = a.Created
-	if e != nil || !reflect.DeepEqual(check, a) {
+	if e != nil || check.readCards(tx, v) != nil || !reflect.DeepEqual(check, a) {
 		return invalidBackup
 	}
 	return tx.Commit()
