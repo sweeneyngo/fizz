@@ -116,7 +116,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			return errors.New("choose a failed entry")
 		}
 	case "resolve":
-		if row.State != "review" || !c.Label.Confirmed() {
+		if !canLabel(row) || !c.Label.Confirmed() {
 			return errors.New("choose a review entry and SFW or NSFW")
 		}
 	default:
@@ -192,7 +192,18 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 			return e
 		}
 		h.mergeCopies(ledger, r.Owner)
-		out.Message = row.State + "  " + row.Reason
+		switch row.State {
+		case "imported":
+			out.Message = "Saved to Immich as " + string(row.Label) + "."
+		case "duplicate":
+			out.Message = "Already in Immich. No new copy was added."
+		case "review":
+			out.Message = "Check the attachment and choose a label to save it."
+		case "ready":
+			out.Message = "Classification complete. Choose a label to save it."
+		default:
+			out.Message = "Check the item’s history before trying again."
+		}
 		return nil
 	}
 	return errors.New("attachment no longer present")
@@ -323,4 +334,8 @@ func (r *xRecord) requestLimits(c *Command) error {
 		return errors.New("invalid per-request budget or daily cap")
 	}
 	return nil
+}
+
+func canLabel(row *HistoryRow) bool {
+	return row.Key != "" && row.Destination == "" && slices.Contains([]string{"pending", "ready", "review"}, row.State)
 }

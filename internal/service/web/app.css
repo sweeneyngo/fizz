@@ -2611,3 +2611,12 @@ body[data-font="book"] .bar :is(.nav button,.sample > span,.typebox,.typebox sel
 @media (max-width: 440px) {
   .title h1 { font-size: clamp(26px,8.4vw,37px); }
 }
+
+.post-text {
+  overflow-wrap: anywhere;
+  max-height: 5.6em;
+  overflow: auto;
+  line-height: 1.4;
+  margin: 8px 0;
+}
+.post-text:empty { display: none; }

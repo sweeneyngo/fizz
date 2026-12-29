@@ -124,6 +124,10 @@ func TestHistoryOutcomes(t *testing.T) {
 // A selected attachment is processed independently. Direct uploads must
 // never list, create or modify an album, including on retry.
 func TestLibraryApproval(t *testing.T) {
+	t.Run("direct label", func(t *testing.T) { libraryApproval(t, true) })
+	t.Run("after assessment", func(t *testing.T) { libraryApproval(t, false) })
+}
+func libraryApproval(t *testing.T, direct bool) {
 	s, e := Open(filepath.Join(t.TempDir(), "library.db"), false)
 	if e != nil {
 		t.Fatal(e)
@@ -210,9 +214,13 @@ func TestLibraryApproval(t *testing.T) {
 	if downloads != 0 {
 		t.Fatal("early download")
 	}
-	run(Command{Value: "assess", ID: id, Confirm: true}, true)
-	if uploads != 0 || run(Command{Value: "review"}, true).History.Matches != 1 {
-		t.Fatal("early upload")
+	if !direct {
+		run(Command{Value: "assess", ID: id, Confirm: true}, true)
+		if uploads != 0 || run(Command{Value: "review"}, true).History.Matches != 1 {
+			t.Fatal("early upload")
+		}
+	} else {
+		fail = false
 	}
 	tab := pairTestTab(t, s)
 	var snap uiSnapshot
@@ -222,6 +230,15 @@ func TestLibraryApproval(t *testing.T) {
 	tab.send(uiRequest{Op: "prepare", ID: id, Action: "resolve", Label: Sensitive, Revision: snap.Revisions[id]}, 200, &approval)
 	if downloads != before || uploads != 0 {
 		t.Fatal("transfer during preparation")
+	}
+	if direct {
+		var saved struct{ Message string }
+		tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 200, &saved)
+		if uploads != 1 || downloads != 1 || !tagged || saved.Message != "Saved to Immich as NSFW." {
+			t.Fatal("direct import", uploads, downloads, tagged, saved)
+		}
+		tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 403, nil)
+		return
 	}
 	tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 400, nil)
 	tab.send(uiRequest{Op: "confirm", Ticket: approval.Ticket}, 403, nil)

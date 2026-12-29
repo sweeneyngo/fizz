@@ -255,7 +255,9 @@ async function api(Op, params = {}) {
     throw new Error((await res.text()).trim());
   }
   if (/^(image\/(jpeg|png)|video\/mp4)$/.test(res.headers.get("Content-Type")))
-    return res.blob();
+    return Op === "thumbnail"
+      ? { blob: await res.blob(), text: new URLSearchParams("t=" + (res.headers.get("X-Fizz-Text") || "")).get("t") }
+      : res.blob();
   return res.json();
 }
 async function run(fn) {
@@ -268,7 +270,9 @@ async function run(fn) {
   } catch (e) {
     if (access && !snap) {
       $("status").textContent = "Couldn’t open Fizz. Reload to sign in again.";
-    } else if (snap) notify(e.message);
+    } else if (snap) notify(e instanceof TypeError || e instanceof SyntaxError
+      ? "Lost contact with Fizz. Check History before trying again."
+      : e.message);
     else if (
       e instanceof TypeError ||
       e instanceof SyntaxError ||
@@ -329,7 +333,7 @@ let listView = false;
 const pager = document.createElement("div");
 pager.className = "pager";
 $("board").prepend(pager);
-function render() {
+function render(autoLoad = true) {
   const rows = snap.History.Rows || [],
     queue = rows.filter((r) => snap.Queued[r.ID]),
     current = rows.filter((r) => r.CurrentSources);
@@ -350,12 +354,12 @@ function render() {
     "Current posts",
     "Import history",
   ][page];
-  const awaiting = queue.filter((r) => r.State === "review").length;
+  const awaiting = queue.filter((r) => ["pending", "ready", "review"].includes(r.State)).length;
   const summary = queue.length === 1
     ? "One item left"
     : queue.length ? `${queue.length} items to check` : "No items to review";
   $("intro").textContent = [
-    queue.length > 1 && awaiting ? `${summary} · ${awaiting} awaiting a label` : summary,
+    queue.length > 1 && awaiting && awaiting < queue.length ? `${summary} · ${awaiting} awaiting a label` : summary,
     `${count(current)} posts · ${count(current.filter((r) => r.CurrentSources.includes("likes")))} likes · ${count(current.filter((r) => r.CurrentSources.includes("bookmarks")))} bookmarks`,
     `${count(rows)} posts · ${rows.length} entries, including past likes and bookmarks`,
   ][page];
@@ -413,6 +417,19 @@ function render() {
   if (!selected) $("board").classList.remove("open");
   detail(selected);
   loadPhotos(shown);
+  if (autoLoad && !page && snap.Thumbnails && selected?.State === "indexed") {
+    const row = selected;
+    setTimeout(() => {
+      if (selected !== row || page || busy || $("dialog").open) return;
+      run(async () => {
+        const Nearby = list.filter(r => r !== row && r.State === "indexed").slice(0, 4).map(r => r.ID);
+        await api("hydrate", { ID: row.ID, Nearby });
+        snap = await api("read");
+        selected = snap.History.Rows.find(r => r.Post === row.Post && snap.Queued[r.ID]);
+        render(false);
+      });
+    }, 0);
+  }
 }
 const cardArt = {
   SFW: `<circle cx="64" cy="21" r="11" fill="currentColor"/>
@@ -441,21 +458,18 @@ function operations(r) {
   if (r.State === "skipped") return action("reopen", "Reopen", "text");
   if (!snap.Queued[r.ID]) return "";
   const canSkip = !r.Destination && r.State !== "attention";
-  if (r.State === "review")
-    return `<div class="decisions">
+  if (["pending", "ready", "review"].includes(r.State))
+    return `<p class="hint">Choose a label to save to Immich. Only save media you have permission to keep.</p>
+    <div class="decisions">
       ${decisionCard("SFW")}${decisionCard("NSFW")}${canSkip ? decisionCard("Skip") : ""}
     </div>`;
   let buttons = "";
-  if (r.State === "indexed") buttons = action("inspect", "Inspect link");
-  if (["pending", "ready"].includes(r.State))
-    buttons =
-      (r.State === "pending" ? action("assess", "Assess only", "") : "") +
-      action("import", "Import to Immich");
+  if (r.State === "indexed") buttons = action("inspect", "Load post details");
   if (
     r.State === "failed" ||
     (r.State === "attention" && r.Reason === "check-destination")
   )
-    buttons = action("retry", "Review retry");
+    buttons = action("retry", "Try again");
   return `<div class="actions">${buttons}</div><div class="subactions">${canSkip ? action("skip", "Skip item", "text") : ""}</div>`;
 }
 const photos = new Map();
@@ -490,6 +504,7 @@ function paintPhoto(id, url) {
       el.querySelector(".thumb").innerHTML = `<img alt="" src="${url}">`;
   }
   if (selected?.ID === id && !previewURL) {
+    if ($("postText")) $("postText").textContent = photos.get(id)?.text || "";
     const hero = $("detail").querySelector(".hero");
     if (hero && !hero.querySelector("img"))
       hero.insertAdjacentHTML(
@@ -518,13 +533,14 @@ async function requestPhotos(ids) {
         Nearby: ids.filter((v) => v !== ID && !photos.has(v)),
       });
       if (photos.get(ID) !== item) return;
-      item.url = URL.createObjectURL(data);
+      item.text = data.text;
+      item.url = URL.createObjectURL(data.blob);
       paintPhoto(ID, item.url);
     } catch (error) {
       if (photos.get(ID) !== item) return;
       item.error = error.message;
       if (selected?.ID === ID && $("photoStatus"))
-        $("photoStatus").textContent = item.error;
+        $("photoStatus").textContent = "Thumbnail unavailable. Open the post on X before choosing a label.";
       if (!error.message.startsWith("Media")) return;
     }
   }
@@ -586,7 +602,9 @@ function detail(r) {
  <button hidden id="closePreview" class="text">Close preview</button></div>
  <div class="decision">
  <div class="spread"><h2>${esc(nameOf(r))}</h2><span class="meta">${from(r.CurrentSources || r.Sources)} ${badge(r)}</span></div>
+ <p id="postText" class="post-text"></p>
  ${link}
+ <p id="photoStatus" class="hint">${photos.get(r.ID)?.error ? "Thumbnail unavailable. Open the post on X before choosing a label." : ""}</p>
  ${operations(r)}
  <details class="notes">
  <summary aria-label="Details and activity" title="Details and activity">•••</summary>
@@ -594,7 +612,7 @@ function detail(r) {
  <p class="hint">${[r.Label && r.Label !== "review" ? r.Label : "", score, r.Destination, r.CurrentSources ? "" : "Past source"].filter(Boolean).map(esc).join(" · ")}</p>
  <p class="hint">${esc(r.Reason)}</p>
  <p class="hint">Fizz ID ${esc(r.ID)} · Attempts ${r.Attempts}<br>Last full check · ${date(snap.Refreshed)}</p>
- <p id="photoStatus" class="hint">${esc(photos.get(r.ID)?.error)}</p>
+
  </details>
  <details id="activity"><summary>Activity</summary><div id="events"></div></details></details></div>`;
   $("activity").ontoggle = async (e) => {
@@ -619,51 +637,6 @@ function detail(r) {
 
 async function prepare(Action, Label = "") {
   const r = Action === "refresh" ? null : selected;
-  const transfer =
-    "Download this attachment, classify it locally and save the eligible original with its tag to your Immich library. This can include NSFW media.";
-  const assess =
-    "Download this attachment for local classification only. No import.";
-  const inspect =
-    "Read attachment metadata from X for this post. No media download.";
-  const [cta, description] = {
-    refresh: [
-      "Refresh links",
-      "Read your likes and bookmarks from X. Update the current list and queue while keeping history. No media downloads.",
-    ],
-    preview: [
-      "Load preview",
-      "Download this attachment temporarily for playback or viewing in this tab. Nothing is imported to Immich.",
-    ],
-    inspect: ["Inspect link", inspect],
-    assess: ["Download & assess", assess],
-    import: ["Download & import", transfer],
-    resolve: [
-      "Import as " + Label,
-      "Download and import this attachment to Immich with your manual " +
-        Label +
-        " tag, overriding the classifier.",
-    ],
-    retry: [
-      "Retry",
-      !r?.Key
-        ? inspect
-        : r.Action === "assess"
-          ? assess
-          : "Check any previous copy and retry tagging or import. " +
-            transfer +
-            (r.Override ? " Keep your " + r.Override + " override." : ""),
-    ],
-    skip: [
-      "Skip item",
-      "Remove this item from the queue and keep its history. You can reopen it while it is current.",
-    ],
-    reopen: [
-      "Reopen item",
-      "Return this item to the queue without downloading anything.",
-    ],
-  }[Action];
-  const paid = !["skip", "reopen"].includes(Action);
-  const media = paid && r?.Key && Action !== "preview";
   const result = await api("prepare", {
     Action,
     Label,
@@ -673,19 +646,38 @@ async function prepare(Action, Label = "") {
   ticket = result.ticket;
   snap.Reserved = result.reserved;
   snap.Pages = result.pages;
-  $("prompt").textContent = cta + "?";
-  $("explain").textContent =
-    (r ? nameOf(r) + "\n" : "") +
-    description +
-    (media
-      ? "\n\nConfirm only if you have permission to copy and retain this media."
-      : "") +
-    (paid
-      ? `\n\nMay use X credits. Local reservations $${(snap.Reserved / 100).toFixed(2)} of $10 this month · ${snap.Pages} of 500 requests today.`
-      : "");
-  $("yes").textContent = cta;
+  if (Action !== "refresh" && Action !== "retry") return confirmAction();
+  $("prompt").textContent = Action === "refresh" ? "Refresh links?" : "Try again?";
+  $("explain").textContent = Action === "refresh"
+    ? "Fizz will check your likes and bookmarks and load post details and thumbnails as you review. This uses X credits. You choose what goes to Immich."
+    : !r.Key ? "Check this post on X again."
+    : r.Action === "assess" ? "Download this attachment again for classification only."
+    : "Check for an existing copy and finish saving to Immich" + (r.Override ? " as " + r.Override : "") + ".";
+  $("yes").textContent = Action === "refresh" ? "Refresh links" : "Try again";
   $("dialog").showModal();
   $("cancel").focus();
+}
+async function confirmAction() {
+  const Ticket = ticket;
+  endPreview();
+  $("dialog").close();
+  document.body.inert = true;
+  notify("Working…");
+  try {
+    const result = await api("confirm", { Ticket });
+    if (result instanceof Blob) {
+      showPreview(result);
+      notify("");
+      return;
+    }
+    notify(result.message || "Check History for the result.");
+  } finally {
+    document.body.inert = false;
+    if (!previewURL) {
+      $("board").classList.remove("open");
+      await load();
+    }
+  }
 }
 function reset() {
   selected = null;
@@ -712,6 +704,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.page) {
+    notify("");
     page = +d.page;
     if (button.closest("#nav")) listView = false;
     history.replaceState(null, "", page === 3 ? "#usage" : location.pathname);
@@ -785,28 +778,7 @@ document.addEventListener("click", (e) => {
       $("dialog").close();
       break;
     case "yes":
-      run(async () => {
-        const Ticket = ticket;
-        endPreview();
-        $("dialog").close();
-        document.body.inert = true;
-        notify("Working…");
-        try {
-          const result = await api("confirm", { Ticket });
-          if (result instanceof Blob) {
-            showPreview(result);
-            notify("");
-            return;
-          }
-          notify(result.message || "Saved. Check history for the outcome.");
-        } finally {
-          document.body.inert = false;
-          if (!previewURL) {
-            $("board").classList.remove("open");
-            await load();
-          }
-        }
-      });
+      run(confirmAction);
       break;
   }
 });
@@ -852,7 +824,7 @@ const money = new Intl.NumberFormat("en-US", {
 });
 const dollars = (cents) => money.format(cents / 100);
 function costTable(lines, title, total) {
-  return `<table><thead><tr><th>${title}</th><th>Count</th><th>Estimate</th></tr></thead>
+  return `<table><thead><tr><th>${title}</th><th>Count</th><th>Reserved</th></tr></thead>
  <tbody>${lines
    .map(
      (
@@ -869,33 +841,34 @@ async function usage(month) {
   const a = u.Charge;
   const features = u.Features || [];
   const before = features.some((f) => !f.Reservations);
-  const delta = a ? a.Micros - a.EstimateCents * 10000 : 0;
+
   $("usage").innerHTML = `
  <div class="spread title"><div><h1>Usage</h1><p class="muted">X API · Monthly figures in USD</p></div>
  <select id="period" aria-label="Usage month">${u.Months.map((m) => `<option ${m === u.Month ? "selected" : ""} value="${m}">${m} UTC</option>`).join("")}</select></div>
  <div class="board">
- <section class="ledger">
- <h3>Local estimate</h3><strong class="amount">${dollars(u.ReservedCents)}</strong>
- ${features.length ? costTable(features, "Feature", u.ReservedCents) : '<p class="hint">No reservations for this month.</p>'}
- <p class="hint">Each count is one reservation, which can cover several posts. Failed reads still count toward the local limit.</p>
- ${before ? '<p class="hint">Before tracking includes earlier reservations with no feature or date recorded.</p>' : ""}
- ${u.Days?.length ? `<details><summary>Daily breakdown · UTC</summary>${costTable(u.Days, "Date", u.ReservedCents)}</details>` : ""}
- </section>
  <section class="panel statement">
- <h3>Actual X spend</h3>
+ <h3>X spend</h3>
  ${
    a
      ? `<strong class="amount">${money.format(a.Micros / 1e6)}</strong>
- <p class="hint">Entered ${date(a.Recorded)} · Estimate then ${dollars(a.EstimateCents)}</p>
- <p class="difference">${delta === 0 ? "Matched the estimate" : money.format(Math.abs(delta) / 1e6) + (delta < 0 ? " below" : " above") + " the estimate"}</p>`
-     : "<h2>No spend entered</h2>"
+ <p class="hint">You entered this total on ${date(a.Recorded)}. It doesn’t update automatically.</p>`
+     : "<h2>Check the X console</h2>"
  }
+ <p class="hint">X can charge for the post, author and each attachment. Review and save in the same UTC day to reduce repeat charges.</p>
  <div class="rule"></div>
  <label for="spend">${a ? "Update" : "Record"} app spend · ${u.Month} UTC</label>
- <p class="hint">Use the Fizz app’s total for this month from the <a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X Developer Console ↗</a>. Exclude credit purchases and other apps.</p>
+ <p class="hint">Use Fizz’s monthly usage cost from the <a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X Developer Console ↗</a>. The balance shows credits left. Exclude purchases and other apps.</p>
  <div class="actions"><input id="spend" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button id="recordCharge" class="primary">Review total</button></div>
  <p class="hint">Saved locally. This never changes X billing.</p>
- </section></div>`;
+ </section>
+ <section class="ledger">
+ <h3>Fizz request budget</h3><strong class="amount">${dollars(u.ReservedCents)}</strong><p class="hint">Reserved for X requests</p>
+ ${features.length ? costTable(features, "Feature", u.ReservedCents) : '<p class="hint">No reservations for this month.</p>'}
+ <p class="hint">This amount counts toward Fizz’s local limit. X calculates your bill separately. A request can cover several posts. Repeat reads and failed requests count here even when X charges less.</p>
+ ${before ? '<p class="hint">Before tracking includes earlier reservations with no feature or date recorded.</p>' : ""}
+ ${u.Days?.length ? `<details><summary>Daily breakdown · UTC</summary>${costTable(u.Days, "Date", u.ReservedCents)}</details>` : ""}
+ </section>
+ </div>`;
   $("period").onchange = (e) => run(() => usage(e.target.value));
   entrance($("usage"));
 }
@@ -910,7 +883,7 @@ async function prepareCharge() {
   ticket = id;
   $("prompt").textContent = "Save X spend?";
   $("explain").textContent =
-    `Record ${money.format(Number(ActualUSD))} for ${usageMonth} UTC and compare it with the local estimate now. This replaces any previous entry for that month. No X requests or payments.`;
+    `Record ${money.format(Number(ActualUSD))} for ${usageMonth} UTC. This replaces any previous entry for that month. No X requests or payments.`;
   $("yes").textContent = "Save locally";
   $("dialog").showModal();
   $("cancel").focus();

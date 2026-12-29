@@ -10,6 +10,8 @@ async function check(browser, width, height) {
     Kind: "video", State: "review", Key: "sample",
     Sources: "likes", CurrentSources: "likes", Attempts: 0,
   }));
+  rows[0].State = "indexed";
+  rows[0].Key = "";
   const requests = [], errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
@@ -26,9 +28,24 @@ async function check(browser, width, height) {
     const body = req.postDataJSON();
     requests.push(body);
     if (body.Op === "read") return route.fulfill({json: {
-      History: {Rows: rows}, Queued: Object.fromEntries(rows.map(r => [r.ID, true])),
+      Thumbnails: true, History: {Rows: rows}, Queued: Object.fromEntries(rows.map(r => [r.ID, true])),
       Revisions: {}, Expires: new Date(Date.now() + 600000).toISOString(),
     }});
+    if (body.Op === "hydrate") {
+      assert.equal(body.ID, rows[0].ID);
+      Object.assign(rows[0], {State:"pending", Key:"sample"});
+      return route.fulfill({json:true});
+    }
+    if (body.Op === "thumbnail") return route.fulfill({
+      contentType:"image/png", headers:{"X-Fizz-Text":"Blue+sky+%26+sea"},
+      body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+    });
+    if (body.Op === "confirm") {
+      const action = requests.filter(r => r.Op === "prepare").at(-1);
+      if (action.Label === "NSFW") return route.fulfill({status:400, contentType:"text/plain",body:"Couldn’t finish saving to Immich."});
+      return route.fulfill({json:{message:"Saved to Immich as SFW."}});
+    }
+    if (body.Op === "usage") return route.fulfill({json:{report:{Month:"2026-12",Months:["2026-12"],ReservedCents:770,Features:[{Feature:"Before tracking",Cents:760},{Feature:"Imports",Cents:10,Reservations:3}],Charge:{Micros:590000,EstimateCents:770,Recorded:"2026-12-28"}}}});
     if (body.Op === "prepare")
       return route.fulfill({json: {ticket: "sample", pages: 1, reserved: 1}});
     errors.push(body.Op);
@@ -38,7 +55,7 @@ async function check(browser, width, height) {
   await page.goto("https://sample.invalid/fizz/");
   const button = name => page.getByRole("button", {name, exact: true});
   const source = page.locator(".source-link");
-  await source.waitFor();
+  await page.getByText("Blue sky & sea").waitFor();
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/100");
   assert.equal(await page.locator(".entry:visible").count(), 0);
   assert.equal(await page.evaluate(async () => {
@@ -52,10 +69,12 @@ async function check(browser, width, height) {
     ["Skip item", "skip", ""], ["Preview", "preview", ""],
   ]) {
     await button(name).click();
-    await page.getByRole("dialog").waitFor();
-    const req = requests.at(-1);
-    assert.deepEqual([req.Op, req.Action, req.ID, req.Label], ["prepare", action, rows[0].ID, label]);
-    await button("Cancel").click();
+    await page.waitForFunction(() => !document.body.inert);
+    const req = requests.filter(r => r.Op === "prepare").at(-1);
+    assert.deepEqual([req.Action, req.ID, req.Label], [action, rows[0].ID, label]);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    if (label) assert.equal(await page.locator("#toast").textContent(), label === "NSFW" ? "Couldn’t finish saving to Immich." : "Saved to Immich as SFW.");
+    assert.equal(requests.filter(r => r.Op === "confirm").length, requests.filter(r => r.Op === "prepare").length);
   }
   await button("Next item").click();
   await button("List").click();
@@ -67,7 +86,11 @@ async function check(browser, width, height) {
   await button("Previous item").click();
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/151");
   assert.deepEqual(errors, []);
-  assert.deepEqual(requests.map(r => r.Op), ["read","prepare","prepare","prepare","prepare"]);
+  assert.equal(requests.filter(r => r.Op === "hydrate").length, 1);
+  await page.locator('#nav [data-page="3"]').click();
+  await page.getByText("$0.59", {exact:true}).waitFor();
+  await page.getByText("Fizz request budget").waitFor();
+  await page.screenshot({path:"usage-"+width+".png", fullPage:true});
   await page.close();
 }
 

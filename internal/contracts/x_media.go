@@ -24,6 +24,7 @@ type XAttachment struct {
 }
 type XPost struct {
 	ID, Author, State string
+	Text              string `json:"-"`
 	Sensitive         bool
 	Files             []XAttachment
 }
@@ -34,7 +35,7 @@ type xAuthor struct {
 }
 type xExpanded struct {
 	Data []struct {
-		ID          string
+		ID, Text    string
 		Author      string   `json:"author_id"`
 		Versions    []string `json:"edit_history_tweet_ids"`
 		Sensitive   bool     `json:"possibly_sensitive"`
@@ -210,6 +211,7 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 			}
 			if len(post.Files) == len(p.Attachments.Keys) {
 				post.State = "public"
+				post.Text = p.Text
 			} else {
 				post.Files = nil
 			}

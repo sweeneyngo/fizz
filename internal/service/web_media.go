@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"time"
@@ -17,6 +18,7 @@ type posterSource struct {
 	owner string
 	until time.Time
 	file  contracts.XAttachment
+	text  string
 }
 
 func canPreview(row *HistoryRow) bool {
@@ -26,21 +28,18 @@ func canPreview(row *HistoryRow) bool {
 // The client supplies local row IDs only. Revalidate public ownership and
 // attachment identity on X before each approved full preview. Only poster
 // lookups can reuse short-lived metadata from the same browser grant.
-func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, owner, id string, nearby []string, thumbnail bool) {
+func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, a *browserAccess, h *historyIndex, owner, id string, nearby []string, thumbnail bool) {
 	row := h.find(id)
 	if !canPreview(row) || h.currentSources(row) == "" {
 		http.Error(w, "Preview unavailable for this entry.", 409)
 		return
 	}
-	var raw []byte
-	var u Account
-	if tx.QueryRow("SELECT data FROM users WHERE name='admin'").Scan(&raw) != nil || json.Unmarshal(raw, &u) != nil || u.User != "admin" || !u.Admin || u.Paused {
-		http.Error(w, "Mac account unavailable.", 403)
+	u := mediaAccount(w, tx)
+	if u == nil {
 		return
 	}
-	u.tx = tx
 	now := time.Now()
-	source := s.browser.posters[id]
+	source := a.posters[id]
 	if !thumbnail || source.owner != owner || !now.Before(source.until) {
 		rows := []*HistoryRow{row}
 		ids := []string{row.Post}
@@ -61,7 +60,7 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, ow
 		if thumbnail {
 			feature = "Thumbnails"
 		}
-		posts, err := s.lookupWithLimits(&u, ids, nil, 1000, 500, feature)
+		posts, err := s.lookupWithLimits(u, ids, nil, 1000, 500, feature)
 		if errors.Is(err, internal) || tx.Commit() != nil {
 			http.Error(w, "Could not save X usage.", 500)
 			return
@@ -71,26 +70,11 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, ow
 			return
 		}
 		if err != nil {
-			http.Error(w, err.Error(), 409)
+			http.Error(w, actionError(err, "inspect"), 409)
 			return
 		}
-		if len(s.browser.posters) > 100 || s.browser.posters == nil {
-			s.browser.posters = map[string]posterSource{}
-		}
-		for _, r := range rows {
-			post := posts[r.Post]
-			item := posterSource{owner: owner, until: now.Add(10 * time.Minute)}
-			if post.State == "public" && post.ID == r.Post {
-				for _, f := range post.Files {
-					if f.Key == r.Key && f.Kind == r.Kind {
-						item.file = f
-						break
-					}
-				}
-			}
-			s.browser.posters[r.ID] = item
-		}
-		source = s.browser.posters[id]
+		a.remember(owner, rows, posts, now)
+		source = a.posters[id]
 	} else {
 		tx.Rollback()
 	}
@@ -101,6 +85,7 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, ow
 	var data []byte
 	var err error
 	if thumbnail {
+		w.Header().Set("X-Fizz-Text", url.QueryEscape(source.text))
 		data, err = source.file.Thumbnail(s.x.transport)
 	} else {
 		data, err = source.file.Download(s.x.transport)
@@ -116,4 +101,107 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, h *historyIndex, ow
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Write(data)
+}
+
+func mediaAccount(w http.ResponseWriter, tx *sql.Tx) *Account {
+	var raw []byte
+	var u Account
+	if tx.QueryRow("SELECT data FROM users WHERE name='admin'").Scan(&raw) != nil || json.Unmarshal(raw, &u) != nil || u.User != "admin" || !u.Admin || u.Paused {
+		http.Error(w, "Mac account unavailable.", 403)
+		return nil
+	}
+	u.tx = tx
+	return &u
+}
+
+func (a *browserAccess) remember(owner string, rows []*HistoryRow, posts map[string]contracts.XPost, now time.Time) {
+	if len(a.posters) > 100 || a.posters == nil {
+		a.posters = map[string]posterSource{}
+	}
+	for _, r := range rows {
+		post := posts[r.Post]
+		item := posterSource{owner: owner, until: now.Add(10 * time.Minute)}
+		if post.State == "public" && post.ID == r.Post {
+			for _, f := range post.Files {
+				if f.Key == r.Key && f.Kind == r.Kind {
+					item.file = f
+					caption := []rune(post.Text)
+					item.text = string(caption[:min(320, len(caption))])
+					break
+				}
+			}
+		}
+		a.posters[r.ID] = item
+	}
+}
+
+// Only expand current link rows. Never fetch an original or create an import ticket here.
+func (s *Server) queueDetails(w http.ResponseWriter, tx *sql.Tx, a *browserAccess, h *historyIndex, owner string, ledger copyLedger, req uiRequest) {
+	var ids []string
+	for _, id := range append([]string{req.ID}, req.Nearby...) {
+		row := h.find(id)
+		if row == nil || row.Key != "" || row.State != "indexed" || h.currentSources(row) == "" || slices.Contains(ids, row.Post) {
+			if len(ids) == 0 {
+				http.Error(w, "This item changed. Reload the queue.", 409)
+				return
+			}
+			continue
+		}
+		ids = append(ids, row.Post)
+		if len(ids) == 5 {
+			break
+		}
+	}
+	u := mediaAccount(w, tx)
+	if u == nil {
+		return
+	}
+	now := time.Now()
+	posts, err := s.lookupWithLimits(u, ids, nil, 1000, 500, lookupFeature("inspect"))
+	var rows []*HistoryRow
+	if err == nil {
+		h.observe(posts)
+		h.mergeCopies(ledger, owner)
+		for _, post := range posts {
+			for _, file := range post.Files {
+				rows = append(rows, h.row(post.ID, file.Key))
+			}
+		}
+		if s.x.write(tx, historyKey("admin", owner), h) != nil {
+			err = internal
+		}
+	}
+	if errors.Is(err, internal) || tx.Commit() != nil {
+		http.Error(w, "Couldn’t save the queue. Reload to try again.", 500)
+		return
+	}
+	if err != nil {
+		http.Error(w, actionError(err, "inspect"), 409)
+		return
+	}
+	a.remember(owner, rows, posts, now)
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte("true"))
+}
+
+func actionError(err error, action string) string {
+	switch {
+	case errors.Is(err, contracts.ErrAuth), errors.Is(err, notConnected):
+		return "Reconnect X, then try again."
+	case errors.Is(err, contracts.ErrRate):
+		return "X is limiting requests. Try again later."
+	case errors.Is(err, exhausted):
+		return "Fizz reached its monthly X limit. Check Usage for details."
+	case errors.Is(err, dayFull):
+		return "Fizz reached its daily X limit. Try again tomorrow."
+	}
+	switch action {
+	case "refresh":
+		return "Couldn’t refresh your links. Your previous queue is still available."
+	case "inspect":
+		return "Couldn’t load post details from X. Try again later."
+	case "resolve", "import", "retry":
+		return "Couldn’t finish saving to Immich. Check the item’s history before retrying."
+	}
+	return "Couldn’t update this item. Reload and try again."
 }

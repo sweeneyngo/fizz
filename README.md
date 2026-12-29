@@ -12,12 +12,12 @@ Sign in through Cloudflare Access from your phone or computer. The server runs F
 | --- | --- |
 | **Refresh links** | Manually check likes and bookmarks. A post in both appears once. Daily checks are off. |
 | **Queue** | Review one item at a time or switch to **List** to filter by source and status. Open **…** for Details and Activity. |
-| **Open on X** or **Preview** | Visit the original post or confirm a full preview in Fizz. Closing the preview releases the browser copy. Previewing alone never imports a file. |
-| **SFW** or **NSFW** | Choose a tag, then confirm the individual import. The original goes into your Immich timeline with its metadata and any audio. No album is required. |
+| **Open on X** or **Preview** | Visit the original post or tap to load a full preview in Fizz. Closing the preview releases the browser copy. Previewing alone never imports a file. |
+| **SFW** or **NSFW** | Tap a tag once to approve and start the individual import. The original goes into your Immich timeline with its metadata and any audio. No album is required. |
 | **Skip** | Record the decision without changing X. You can reopen a skipped item while it is current. |
-| **Usage** | Compare estimated X costs by feature with the monthly spend you enter. Open the app with `#usage` to avoid thumbnail requests. |
+| **Usage** | See the monthly spend you enter and a separate breakdown of the local request budget. Open the app with `#usage` to avoid thumbnail requests. |
 
-Visible thumbnails can load automatically, may contain sensitive material and can use X credits. Full previews and imports each require approval. Fizz never unlikes or unbookmarks posts.
+When you reach a link, Fizz looks up details for up to five queued posts at once. Visible thumbnails can load automatically, may contain sensitive material and can use X credits. Full previews and imports each require approval. Fizz never unlikes or unbookmarks posts.
 
 ## What stays in the queue?
 
@@ -63,11 +63,11 @@ The Docker setup keeps files in a local volume and runs the classifier on CPU. I
 Once the [Mac service](local/README.md) has an admin login and a connected X account, open [Fizz on this Mac](http://127.0.0.1:18787/ui/). Run the command shown in your own tab, then select **Check pairing**. Pairing replaces the previous grant. Shift+Escape locks the tab. A grant ends after 12 hours, a server restart or expiry of the admin login.
 
 - With `local/fizz admin ui CODE --thumbnails`, visible current attachments can load sensitive thumbnails automatically. Uncheck the option before pairing or omit the flag to browse locally without automatic X reads.
-- **Preview** asks before downloading one photo or video for this tab. Playback starts muted. Close the preview to release it. No preview is added to Immich. Full previews use the existing 128 MiB media limit.
+- **Preview** authorizes downloading one photo or video for this tab. Playback starts muted. Close the preview to release it. No preview is added to Immich. Full previews use the existing 128 MiB media limit.
 - Reload the page to pick up CLI changes. **Refresh links** checks membership on X after confirmation. X metadata reads, including those for thumbnails and previews, use the same $10 monthly and 500 daily local ceilings. Nothing runs on a schedule.
 - **Details** shows the local ID, classification, source link and last full check. Past entries stay in history without automatic media requests.
 
-Review the attachment and rights before confirming any download. **Assess only** classifies locally. Import and manual labels can put an original in your Immich timeline. A retry can resume a transfer. Approvals expire after two minutes and work once.
+Review the attachment and rights before confirming any download. Choosing a label approves the download and saves the original with that label after local inspection. A retry can resume a transfer. Approvals expire after two minutes and work once.
 
 ### Mac CLI
 

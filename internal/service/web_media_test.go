@@ -30,7 +30,7 @@ func previewFixture(t *testing.T, clip []byte) (*Server, *int) {
 				t.Error("requested past post")
 				return 400, ""
 			}
-			return 200, `{"data":[{"id":"1","author_id":"4","edit_history_tweet_ids":["1"],"attachments":{"media_keys":["7_2"]}}],"includes":{"users":[{"id":"4","protected":false}],"media":[{"media_key":"7_2","type":"video","preview_image_url":"https://pbs.twimg.com/ext_tw_video_thumb/2/pu/img/example.jpg","variants":[{"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/2/test.mp4"}]}]}}`
+			return 200, `{"data":[{"id":"1","text":"Hello world","author_id":"4","edit_history_tweet_ids":["1"],"attachments":{"media_keys":["7_2"]}}],"includes":{"users":[{"id":"4","protected":false}],"media":[{"media_key":"7_2","type":"video","preview_image_url":"https://pbs.twimg.com/ext_tw_video_thumb/2/pu/img/example.jpg","variants":[{"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/2/test.mp4"}]}]}}`
 		case "pbs.twimg.com":
 			if r.Header.Get("Authorization") != "" || r.URL.Query().Get("name") != "small" {
 				t.Error("unsafe thumbnail")
@@ -177,4 +177,42 @@ func TestSourceFailureAfterPreviewApproval(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQueueDetails(t *testing.T) {
+	s, downloads := previewFixture(t, nil)
+	tx, _ := s.db.Begin()
+	var r xRecord
+	if s.x.read(tx, "admin", &r) != nil {
+		t.Fatal("record")
+	}
+	h, _ := s.x.index(tx, "admin", &r)
+	delete(h.Rows, "1/7_2")
+	parent := h.row("1", "")
+	setState(parent, "indexed", "")
+	if s.x.write(tx, historyKey("admin", r.Owner), h) != nil || tx.Commit() != nil {
+		t.Fatal("setup")
+	}
+	b := pairWithPosters(t, s, true)
+	req := uiRequest{Op: "hydrate", ID: parent.ID}
+	b.send(req, 200, nil)
+	b.send(req, 409, nil)
+	var snap uiSnapshot
+	b.send(uiRequest{Op: "read"}, 200, &snap)
+	for _, row := range snap.History.Rows {
+		if row.Post != "1" || row.State != "pending" {
+			continue
+		}
+		w := b.send(uiRequest{Op: "thumbnail", ID: row.ID}, 200, nil)
+		if w.Header().Get("X-Fizz-Text") != "Hello+world" {
+			t.Fatal("missing post text")
+		}
+		b.send(uiRequest{Op: "prepare", Action: "resolve", Label: Sensitive, ID: row.ID, Revision: snap.Revisions[row.ID]}, 200, nil)
+		b.send(uiRequest{Op: "read"}, 200, &snap)
+		if snap.Pages != 1 || *downloads != 0 {
+			t.Fatal("extra read or original download")
+		}
+		return
+	}
+	t.Fatal("no pending attachment")
 }
