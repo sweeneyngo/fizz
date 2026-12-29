@@ -113,13 +113,10 @@ func (b *budget) report(month string) (*XUsage, error) {
 		u.Months = append(u.Months, key)
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(u.Months)))
-	if m.Opening > 0 {
-		u.Features = append(u.Features, XUsageLine{Feature: "Before tracking", Cents: m.Opening})
-	}
+	// Earlier reservations still count toward the limit, but have no feature.
+	u.ReservedCents = m.Opening
 	for _, line := range m.Features {
 		u.Features = append(u.Features, line)
-	}
-	for _, line := range u.Features {
 		u.ReservedCents += line.Cents
 	}
 	sort.Slice(u.Features, func(i, j int) bool {

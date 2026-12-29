@@ -2157,6 +2157,8 @@ main {
 
 #usage .board {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: start;
 }
 #usage h3 {
   font-family: var(--face);
@@ -2174,7 +2176,7 @@ main {
     normal clamp(36px, 4.7vw, 62px)/1.14 Georgia,
     serif;
   letter-spacing: -0.05em;
-  margin: 5px 0 18px;
+  margin: 5px 0 8px;
   overflow-wrap: anywhere;
 }
 #usage .statement {
@@ -2186,17 +2188,7 @@ main {
     0 12px 30px #34250c10;
   min-width: 0;
 }
-.statement h2 {
-  font-size: 29px;
-  letter-spacing: -1px;
-  margin: 15px 0;
-}
 .statement a {
-  color: var(--green);
-  font-weight: 600;
-}
-.statement .difference {
-  font-size: 17px;
   color: var(--green);
   font-weight: 600;
 }
@@ -2245,17 +2237,6 @@ main {
   font-family: var(--face);
   font-size: 16px;
   letter-spacing: -0.3px;
-}
-.meter {
-  display: block;
-  margin: 6px 0 0;
-  height: 5px;
-  background: var(--line);
-}
-.meter i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
 }
 #period {
   background: var(--sheet);
