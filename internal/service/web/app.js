@@ -333,7 +333,7 @@ let listView = false;
 const pager = document.createElement("div");
 pager.className = "pager";
 $("board").prepend(pager);
-function render(autoLoad = true) {
+function render() {
   const rows = snap.History.Rows || [],
     queue = rows.filter((r) => snap.Queued[r.ID]),
     current = rows.filter((r) => r.CurrentSources);
@@ -417,7 +417,7 @@ function render(autoLoad = true) {
   if (!selected) $("board").classList.remove("open");
   detail(selected);
   loadPhotos(shown);
-  if (autoLoad && !page && snap.Thumbnails && selected?.State === "indexed") {
+  if (!page && snap.Thumbnails && selected?.State === "indexed") {
     const row = selected;
     setTimeout(() => {
       if (selected !== row || page || busy || $("dialog").open) return;
@@ -426,7 +426,8 @@ function render(autoLoad = true) {
         await api("hydrate", { ID: row.ID, Nearby });
         snap = await api("read");
         selected = snap.History.Rows.find(r => r.Post === row.Post && snap.Queued[r.ID]);
-        render(false);
+        if (selected?.State === "indexed") throw new Error("Couldn’t load post details. Try again later.");
+        render();
       });
     }, 0);
   }

@@ -12,6 +12,8 @@ async function check(browser, width, height) {
   }));
   rows[0].State = "indexed";
   rows[0].Key = "";
+  const empty = Array.from({length:5}, (_,i) => ({...rows[0],ID:"plain"+i,Post:String(200+i)}));
+  rows.unshift(...empty);
   const requests = [], errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
@@ -33,7 +35,10 @@ async function check(browser, width, height) {
     }});
     if (body.Op === "hydrate") {
       assert.equal(body.ID, rows[0].ID);
-      Object.assign(rows[0], {State:"pending", Key:"sample"});
+      if (rows[0] === empty[0]) {
+        assert.deepEqual(body.Nearby, empty.slice(1).map(r => r.ID));
+        rows.splice(0,5);
+      } else Object.assign(rows[0], {State:"pending", Key:"sample"});
       return route.fulfill({json:true});
     }
     if (body.Op === "thumbnail") return route.fulfill({
@@ -86,7 +91,7 @@ async function check(browser, width, height) {
   await button("Previous item").click();
   assert.equal(await source.getAttribute("href"), "https://x.com/i/status/151");
   assert.deepEqual(errors, []);
-  assert.equal(requests.filter(r => r.Op === "hydrate").length, 1);
+  assert.equal(requests.filter(r => r.Op === "hydrate").length, 2);
   await page.locator('#nav [data-page="3"]').click();
   await page.getByText("$0.59", {exact:true}).waitFor();
   await page.getByText("Fizz request budget").waitFor();
