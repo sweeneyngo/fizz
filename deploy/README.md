@@ -28,8 +28,38 @@ The login page returns a public three-minute request code and a separate random 
 2. Prepare private data, keys and backups directories below FIZZ_STATE, accessible to the container user 10001. Use mode 0700 for directories and 0600 for files. Keep the recovery key separate from the database and restrict access to Docker.
 3. Follow the [owner recovery procedure](../RUNBOOK.md#private-owner-recovery). The image includes fizz-backup. Restore offline with a new runtime key at keys/server.key and a fresh data/owner.db. The live app only mounts the data directory and runtime key. Do not reuse the deployment recovery key for online credentials. Keep the source archive and migration key protected separately.
 4. From deploy, run `docker compose up -d --build`. Check the public URL through the trusted gateway. Verify unauthenticated API requests are denied, pair, compare Usage and History with the last source snapshot, then confirm the queue and the import confirmation dialog without submitting it. No X grant changes are required to use a working refresh token. The host has no OAuth setup routes. Reauthorization requires the Mac workflow if the grant expires.
-5. Place a dedicated archive key at keys/recovery.key. Export FIZZ_STATE and FIZZ_TAG into the shell and run `./owner-backup` for an encrypted snapshot and an isolated temporary restore. The script uses the installed image and does not contact X or Immich. No timers are installed. Protect recovery material separately. A single server does not cover host loss.
+5. Place a dedicated archive key at keys/recovery.key. Export FIZZ_STATE and FIZZ_TAG into the shell and run `./owner-backup` for an encrypted snapshot and an isolated temporary restore. The script uses the installed image and does not contact X or Immich. Automatic backups require the separate schedule below. Protect recovery material separately. A single server does not cover host loss.
 6. To recover, stop the service, retain its state, restore into a fresh directory and key, point Compose to that directory and repeat the checks. Never resume the older instance blindly after token rotation or an import. This backup protects Fizz state. Use Immich's own backup process for original files.
+
+## Daily encrypted backups
+
+On a UTC Linux host with cron, Docker Compose, flock and logger, install this
+one line in the deployment user’s crontab. Adjust the two paths if needed.
+Use the stable release link so a deploy switches the backup image too.
+Each release needs a private, untracked `deploy/.env` (mode 0600) containing
+`FIZZ_PUBLIC_URL` and the installed revision in `FIZZ_TAG`. The scheduled
+job refuses the default local image. Check the selected image from deploy
+with `env -i PATH=/usr/bin:/bin HOME="$HOME" FIZZ_STATE="$HOME/fizz/state" docker compose --env-file .env config --images fizz` before enabling cron.
+
+```cron
+15 3-23 * * * cd "$HOME/fizz/release/deploy" && FIZZ_STATE="$HOME/fizz/state" ./daily-backup
+```
+
+The first attempt is at 03:15 UTC. Missed and failed runs can catch up
+every hour through 23:15. A host lock prevents concurrent runs. After success
+the remaining checks exit before running Docker. Run the command after the
+five schedule fields to start immediately. Check `state/daily.verified`
+for the UTC date, `state/daily.log` for counts and `journalctl -t fizz-backup`
+for results. Remove the cron line to stop scheduling without deleting data.
+
+The container has no network and mounts the live database and keys read-only.
+It restores each encrypted snapshot with a fresh runtime key in temporary memory
+and checks the contents before publishing `state/backups/daily/YYYY-MM-DD.fizz`.
+The latest 30 successful dates are kept. Reserve this directory for daily archives.
+Manual and release backups stay in the parent directory and never expire here.
+Use the same recovery key and [restore procedure](../RUNBOOK.md#private-owner-recovery).
+This job never refreshes X feeds or copies Immich originals. Keep separate
+off-host copies of archives and recovery material for server loss.
 
 ## GitHub Pages at /fizz/
 

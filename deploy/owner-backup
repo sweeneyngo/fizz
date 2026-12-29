@@ -1,5 +1,5 @@
 #!/bin/sh
-# On-demand only. The online app never mounts the recovery key or archives.
+# Manual and deployment backups stay outside daily retention. The online app never mounts the recovery key or archives.
 set -eu
 umask 077
 : "${FIZZ_STATE:?set FIZZ_STATE to the absolute private state directory}"

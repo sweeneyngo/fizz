@@ -14,7 +14,7 @@ func main() {
 	key := flag.String("key", "", "server key file")
 	recovery := flag.String("recovery-key", "", "separate 32-byte archive key file")
 	db := flag.String("db", "", "owner database")
-	archive := flag.String("archive", "", "encrypted snapshot file")
+	archive := flag.String("archive", "", "encrypted snapshot file or backup directory for daily")
 	flag.Parse()
 	var info service.BackupInfo
 	var err error
@@ -25,6 +25,8 @@ func main() {
 		}
 	} else if flag.NArg() == 1 && *key != "" && *recovery != "" && *db != "" && *archive != "" && *key != *recovery {
 		switch flag.Arg(0) {
+		case "daily":
+			info, err = service.DailyOwner(*db, *key, *recovery, *archive)
 		case "export":
 			info, err = service.BackupOwner(*db, *key, *recovery, *archive)
 		case "restore":
