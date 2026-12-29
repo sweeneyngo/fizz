@@ -30,6 +30,8 @@ type authorization struct {
 	client               *contracts.X
 }
 type budget struct {
+	ResourceDay   string
+	SeenResources map[string]bool
 	Usage         map[string]*usageMonth
 	Month         string
 	ReservedCents int
@@ -96,6 +98,7 @@ func (x *liveX) write(tx *sql.Tx, name string, data any) error {
 func (x *liveX) client(tx *sql.Tx, actor, id string, r *xRecord) *contracts.X {
 	c := &contracts.X{Owner: r.Owner, ClientID: id, Client: contracts.Client{Transport: x.transport, RetryAt: r.RetryAt}}
 	c.Restore(r.Token)
+	c.Observe = r.Budget.observe
 	c.Save = func(t contracts.Tokens) error {
 		r.Owner = c.Owner
 		r.Token = t

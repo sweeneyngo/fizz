@@ -865,6 +865,16 @@ function costTable(lines, title, total) {
    )
    .join("")}</tbody></table>`;
 }
+function resourceEstimate(u) {
+  if (!u.Resources?.length) return `<h3>Estimated X cost</h3>
+    <p class="hint">No resource counts for this month yet. Tracking starts with your first X read after the update. Earlier requests are shown only in the budget.</p>`;
+  return `<h3>Estimated X cost</h3>
+    <strong class="amount">${money.format(u.EstimatedMicros / 1e6)}</strong>
+    <p class="hint">Reads tracked since ${new Date(u.TrackedFrom).toISOString().slice(0, 16).replace("T", " ")} UTC. Earlier activity is excluded.</p>
+    <table><thead><tr><th>Resource</th><th>Reads</th><th>Cost</th></tr></thead>
+    <tbody>${u.Resources.map(r => `<tr><th scope="row">${esc(r.Resource)}</th><td>${r.Count}</td><td>${money.format(r.Micros / 1e6)}</td></tr>`).join("")}</tbody></table>
+    <p class="hint">Each resource counts once per UTC day in its category. Owned reads assume your app qualifies for the discount on likes and bookmarks. X may bill differently.</p>`;
+}
 async function usage(month) {
   const { report: u, revision } = await api("usage", { Month: month });
   usageMonth = u.Month;
@@ -878,24 +888,26 @@ async function usage(month) {
  <select id="period" aria-label="Usage month">${u.Months.map((m) => `<option ${m === u.Month ? "selected" : ""} value="${m}">${m} UTC</option>`).join("")}</select></div>
  <div class="board">
  <section class="panel statement">
- <h3>X spend</h3>
+ ${resourceEstimate(u)}
+ <div class="rule"></div>
+ <h3>X console total</h3>
  ${
    a
      ? `<strong class="amount">${money.format(a.Micros / 1e6)}</strong>
  <p class="hint">You entered this total on ${date(a.Recorded)}. It doesn’t update automatically.</p>`
-     : "<h2>Check the X console</h2>"
+     : '<p class="hint">Enter the total from X to compare it with the estimate.</p>'
  }
- <p class="hint">X can charge for the post, author and each attachment. Review and save in the same UTC day to reduce repeat charges.</p>
- <div class="rule"></div>
+
  <label for="spend">${a ? "Update" : "Record"} app spend · ${u.Month} UTC</label>
  <p class="hint">Use Fizz’s monthly usage cost from the <a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X Developer Console ↗</a>. The balance shows credits left. Exclude purchases and other apps.</p>
  <div class="actions"><input id="spend" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button id="recordCharge" class="primary">Review total</button></div>
  <p class="hint">Saved locally. This never changes X billing.</p>
  </section>
  <section class="ledger">
- <h3>Fizz request budget</h3><strong class="amount">${dollars(u.ReservedCents)}</strong><p class="hint">Reserved for X requests</p>
+ <h3>Fizz request budget</h3>
+ <p class="hint"><b>${dollars(u.ReservedCents)} reserved</b> toward Fizz’s local limit. These reservations include failed requests and repeat lookups.</p>
  ${features.length ? costTable(features, "Feature", u.ReservedCents) : '<p class="hint">No reservations for this month.</p>'}
- <p class="hint">This amount counts toward Fizz’s local limit. X calculates your bill separately. A request can cover several posts. Repeat reads and failed requests count here even when X charges less.</p>
+ <p class="hint">One request can cover several posts. Review and save on the same UTC day to reduce repeat charges.</p>
  ${before ? '<p class="hint">Before tracking includes earlier reservations with no feature or date recorded.</p>' : ""}
  ${u.Days?.length ? `<details><summary>Daily breakdown · UTC</summary>${costTable(u.Days, "Date", u.ReservedCents)}</details>` : ""}
  </section>

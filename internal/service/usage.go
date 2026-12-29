@@ -10,14 +10,62 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sweeneyngo/fizz/internal/contracts"
 	. "github.com/sweeneyngo/fizz/internal/domain"
+	"github.com/sweeneyngo/fizz/internal/providers"
 )
 
 // Stored inside the existing encrypted budget. No post IDs, URLs or credentials.
 type usageMonth struct {
+	TrackedFrom    time.Time
+	Resources      map[contracts.XResource]XResourceLine
 	Opening        int
 	Features, Days map[string]XUsageLine
 	Charge         *XCharge
+}
+
+// X lists prices per resource, not per HTTP request. Freeze rates at read
+// time so a later price change cannot rewrite a past month's estimate.
+func (b *budget) observe(kind contracts.XResource, id string) {
+	b.observeAt(kind, id, time.Now().UTC())
+}
+
+func (b *budget) observeAt(kind contracts.XResource, id string, now time.Time) {
+	var micros int64
+	switch kind {
+	case contracts.XOwned:
+		micros = 1000
+	case contracts.XPostRead, contracts.XMediaRead:
+		micros = 5000
+	case contracts.XUserRead:
+		micros = 10000
+	default:
+		return
+	}
+	now = now.UTC()
+	b.rollover(now)
+	day := now.Format(time.DateOnly)
+	if b.ResourceDay != day || b.SeenResources == nil {
+		b.ResourceDay = day
+		b.SeenResources = map[string]bool{}
+	}
+	// Keep only daily fingerprints inside the encrypted record. Never expose
+	// these, post IDs, handles or URLs in reports.
+	key := providers.Sum([]byte(day + "/" + string(kind) + "/" + id))
+	if b.SeenResources[key] {
+		return
+	}
+	b.SeenResources[key] = true
+	m := b.Usage[b.Month]
+	if m.Resources == nil {
+		m.Resources = map[contracts.XResource]XResourceLine{}
+		m.TrackedFrom = now
+	}
+	line := m.Resources[kind]
+	line.Resource = string(kind)
+	line.Count++
+	line.Micros += micros
+	m.Resources[kind] = line
 }
 
 func (b *budget) initMonth() {
@@ -55,7 +103,12 @@ func (b *budget) report(month string) (*XUsage, error) {
 	if m == nil {
 		return nil, errors.New("no records for that UTC month")
 	}
-	u := &XUsage{Month: month, Charge: m.Charge}
+	u := &XUsage{Month: month, Charge: m.Charge, TrackedFrom: m.TrackedFrom}
+	for _, line := range m.Resources {
+		u.Resources = append(u.Resources, line)
+		u.EstimatedMicros += line.Micros
+	}
+	sort.Slice(u.Resources, func(i, j int) bool { return u.Resources[i].Resource < u.Resources[j].Resource })
 	for key := range b.Usage {
 		u.Months = append(u.Months, key)
 	}
@@ -102,6 +155,12 @@ func usd(micros int64) string {
 func usageText(u *XUsage) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "X usage · %s UTC · %s reserved locally\n", u.Month, usd(int64(u.ReservedCents)*10000))
+	if len(u.Resources) > 0 {
+		fmt.Fprintf(&out, "Estimated resource cost since %s · %s\n", u.TrackedFrom.UTC().Format(time.RFC3339), usd(u.EstimatedMicros))
+		for _, line := range u.Resources {
+			fmt.Fprintf(&out, "%s · %d · %s\n", line.Resource, line.Count, usd(line.Micros))
+		}
+	}
 	if a := u.Charge; a != nil {
 		estimate := int64(a.EstimateCents) * 10000
 		fmt.Fprintf(&out, "X spend entered %s · %s actual vs %s reserved then · actual minus estimate %s\n", a.Recorded.UTC().Format(time.RFC3339), usd(a.Micros), usd(estimate), usd(a.Micros-estimate))
@@ -112,7 +171,7 @@ func usageText(u *XUsage) string {
 		if len(lines) == 0 {
 			return
 		}
-		fmt.Fprintf(&out, "\n%-30s %12s %12s\n", title, "Reservations", "Estimate")
+		fmt.Fprintf(&out, "\n%-30s %12s %12s\n", title, "Reservations", "Reserved")
 		for _, l := range lines {
 			count := "–"
 			if l.Reservations > 0 {

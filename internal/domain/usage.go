@@ -12,10 +12,18 @@ type XCharge struct {
 	Recorded      time.Time
 	EstimateCents int
 }
+type XResourceLine struct {
+	Resource string
+	Count    int
+	Micros   int64
+}
 type XUsage struct {
-	Month          string
-	Months         []string
-	ReservedCents  int
-	Features, Days []XUsageLine
-	Charge         *XCharge
+	TrackedFrom     time.Time
+	EstimatedMicros int64
+	Resources       []XResourceLine
+	Month           string
+	Months          []string
+	ReservedCents   int
+	Features, Days  []XUsageLine
+	Charge          *XCharge
 }

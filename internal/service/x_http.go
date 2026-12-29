@@ -116,6 +116,7 @@ func (s *Server) finishX(f *authorization, state, code string) error {
 		return contracts.ErrRate
 	}
 	record.Budget.reserve("Authorization", 1, time.Now())
+	f.client.Observe = record.Budget.observe
 	f.client.Save = func(t contracts.Tokens) error {
 		record.Owner = f.client.Owner
 		record.Token = t
