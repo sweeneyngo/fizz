@@ -50,7 +50,7 @@ async function check(browser, width, height) {
       if (action.Label === "NSFW") return route.fulfill({status:400, contentType:"text/plain",body:"Couldn’t finish saving to Immich."});
       return route.fulfill({json:{message:"Saved to Immich as SFW."}});
     }
-    if (body.Op === "usage") return route.fulfill({json:{report:{Month:"2026-12",Months:["2026-12"],ReservedCents:770,Features:[{Feature:"Before tracking",Cents:760},{Feature:"Imports",Cents:10,Reservations:3}],Charge:{Micros:590000,EstimateCents:770,Recorded:"2026-12-28"}}}});
+    if (body.Op === "usage") return route.fulfill({json:{report:{Month:"2026-12",Months:["2026-12"],ReservedCents:770,TrackedFrom:"2026-12-28T13:30:00Z",EstimatedMicros:42000,Resources:[{Resource:"Owned reads",Count:12,Micros:12000},{Resource:"Posts",Count:2,Micros:10000},{Resource:"Users",Count:1,Micros:10000},{Resource:"Media",Count:2,Micros:10000}],Features:[{Feature:"Before tracking",Cents:760},{Feature:"Imports",Cents:10,Reservations:3}],Charge:{Micros:590000,EstimateCents:770,Recorded:"2026-12-28T16:00:00Z"}}}});
     if (body.Op === "prepare")
       return route.fulfill({json: {ticket: "sample", pages: 1, reserved: 1}});
     errors.push(body.Op);
@@ -108,7 +108,10 @@ async function check(browser, width, height) {
   await page.locator('#nav [data-page="3"]').click();
   await page.getByText("$0.59", {exact:true}).waitFor();
   await page.getByText("Fizz request budget").waitFor();
-  await page.screenshot({path:"usage-"+width+".png", fullPage:true});
+  await page.getByText("$0.042", {exact:true}).waitFor();
+  await page.getByText("$7.70 reserved", {exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
+  await page.screenshot({path:"review-usage-"+width+".png", fullPage:true});
   await page.close();
 }
 

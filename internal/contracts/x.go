@@ -36,12 +36,30 @@ type Tokens struct {
 	Access, Refresh string
 	Expires         time.Time
 }
+
+// XResource identifies returned resources, independent of local reservations.
+type XResource string
+
+const (
+	XOwned     XResource = "Owned reads"
+	XPostRead  XResource = "Posts"
+	XUserRead  XResource = "Users"
+	XMediaRead XResource = "Media"
+)
+
 type X struct {
+	Observe func(XResource, string)
 	Client
 	ClientID, Owner string
 	Save            func(Tokens) error
 	token           Tokens
 	state, verifier string
+}
+
+func (x *X) observed(kind XResource, id string) {
+	if x.Observe != nil && id != "" {
+		x.Observe(kind, id)
+	}
 }
 
 func (x *X) Restore(t Tokens) { x.token = t }
@@ -85,6 +103,7 @@ func (x *X) exchange(form url.Values) error {
 	if !numeric.MatchString(me.Data.ID) || x.Owner != "" && me.Data.ID != x.Owner {
 		return ErrAuth
 	}
+	x.observed(XUserRead, me.Data.ID)
 	x.Owner = me.Data.ID
 	if x.Save(t) != nil {
 		return ErrAuth
@@ -151,6 +170,7 @@ func (x *X) CheckBookmarks() ([]string, string, error) {
 	if me.Data.ID != x.Owner {
 		return nil, "", ErrAuth
 	}
+	x.observed(XUserRead, me.Data.ID)
 	return x.linkPage("/users/"+x.Owner+"/bookmarks", 100, nil)
 }
 func (x *X) linkPage(endpoint string, size int, hasMedia map[string]bool) ([]string, string, error) {
@@ -188,6 +208,7 @@ func (x *X) linkPage(endpoint string, size int, hasMedia map[string]bool) ([]str
 				hasMedia[p.ID] = false
 			}
 		}
+		x.observed(XOwned, p.ID)
 		ids = append(ids, p.ID)
 	}
 	return ids, r.Meta.Next, nil

@@ -102,6 +102,16 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 	if err := x.get("/tweets?"+q.Encode(), &r); err != nil {
 		return nil, err
 	}
+	// Count the objects returned, even when review later excludes a post.
+	for _, p := range r.Data {
+		x.observed(XPostRead, p.ID)
+	}
+	for _, u := range r.Includes.Users {
+		x.observed(XUserRead, u.ID)
+	}
+	for _, m := range r.Includes.Media {
+		x.observed(XMediaRead, m.Key)
+	}
 	if reserve != nil {
 		long := map[string]bool{}
 		for _, m := range r.Includes.Media {
@@ -132,6 +142,9 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 			var users struct{ Data []xAuthor }
 			if e := x.get("/users?"+url.Values{"ids": {strings.Join(keys, ",")}, "user.fields": {"protected,withheld"}}.Encode(), &users); e != nil {
 				return nil, e
+			}
+			for _, u := range users.Data {
+				x.observed(XUserRead, u.ID)
 			}
 			r.Includes.Users = users.Data
 		}
