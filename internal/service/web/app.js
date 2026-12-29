@@ -226,7 +226,7 @@ function notify(msg) {
 
 const access = document.documentElement.hasAttribute("data-access");
 const tabKey = location.pathname === "/ui/" ? "tab" : "fizz.review.tab";
-async function api(Op, params = {}) {
+async function api(Op, params = {}, photo = null) {
   const res = await fetch("api", {
     redirect: "error",
     mode: "same-origin",
@@ -247,6 +247,13 @@ async function api(Op, params = {}) {
   ) {
     throw new Error("Fizz server unavailable. Reload to retry.");
   }
+  if (Op === "thumbnail") {
+    const field = key => new URLSearchParams("v=" + (res.headers.get("X-Fizz-" + key) || "")).get("v");
+    if (photo && photos.get(params.ID) === photo && res.headers.has("X-Fizz-Text")) {
+      Object.assign(photo, { text: field("Text"), name: field("Name"), handle: field("Handle") });
+      paintCreator(params.ID, photo);
+    }
+  }
   if (!res.ok) {
     if (res.status === 401 && snap) {
       sessionStorage.removeItem(tabKey);
@@ -255,9 +262,7 @@ async function api(Op, params = {}) {
     throw new Error((await res.text()).trim());
   }
   if (/^(image\/(jpeg|png)|video\/mp4)$/.test(res.headers.get("Content-Type")))
-    return Op === "thumbnail"
-      ? { blob: await res.blob(), text: new URLSearchParams("t=" + (res.headers.get("X-Fizz-Text") || "")).get("t") }
-      : res.blob();
+    return res.blob();
   return res.json();
 }
 async function run(fn) {
@@ -499,13 +504,21 @@ const eligible = (r) =>
     "skipped",
     "attention",
   ].includes(r.State);
+function paintCreator(id, item) {
+  const handle = item.handle ? "@" + item.handle : "";
+  const entry = document.querySelector(`.entry[data-id="${CSS.escape(id)}"] b`);
+  if (entry && (handle || item.name)) entry.textContent = handle || item.name;
+  if (selected?.ID !== id || !$("postTitle")) return;
+  $("postTitle").textContent = item.name || handle || nameOf(selected);
+  $("creatorHandle").textContent = item.name ? handle : "";
+  $("postText").textContent = item.text || "";
+}
 function paintPhoto(id, url) {
   for (const el of document.querySelectorAll(".entry")) {
     if (el.dataset.id === id)
       el.querySelector(".thumb").innerHTML = `<img alt="" src="${url}">`;
   }
   if (selected?.ID === id && !previewURL) {
-    if ($("postText")) $("postText").textContent = photos.get(id)?.text || "";
     const hero = $("detail").querySelector(".hero");
     if (hero && !hero.querySelector("img"))
       hero.insertAdjacentHTML(
@@ -532,10 +545,9 @@ async function requestPhotos(ids) {
       const data = await api("thumbnail", {
         ID,
         Nearby: ids.filter((v) => v !== ID && !photos.has(v)),
-      });
+      }, item);
       if (photos.get(ID) !== item) return;
-      item.text = data.text;
-      item.url = URL.createObjectURL(data.blob);
+      item.url = URL.createObjectURL(data);
       paintPhoto(ID, item.url);
     } catch (error) {
       if (photos.get(ID) !== item) return;
@@ -554,6 +566,7 @@ function loadPhotos(list) {
     const id = el.dataset.id;
     if (!ids.has(id)) continue;
     const item = photos.get(id);
+    if (item) paintCreator(id, item);
     if (item?.url) paintPhoto(id, item.url);
     else if (!item) {
       const target = $("board").classList.contains("single")
@@ -602,8 +615,9 @@ function detail(r) {
  <div class="media-frame"><div class="hero">${print}${eligible(r) ? '<button class="reveal" data-action="preview" aria-label="Preview" title="Preview"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 6 26 16 10 26Z" fill="currentColor"/></svg></button>' : ""}</div>
  <button hidden id="closePreview" class="text">Close preview</button></div>
  <div class="decision">
- <div class="spread"><h2>${esc(nameOf(r))}</h2><span class="meta">${from(r.CurrentSources || r.Sources)} ${badge(r)}</span></div>
- <p id="postText" class="post-text"></p>
+ <div class="spread"><h2 id="postTitle" dir="auto">${esc(nameOf(r))}</h2><span class="meta">${from(r.CurrentSources || r.Sources)} ${badge(r)}</span></div>
+ <div id="creatorHandle" class="hint"></div>
+ <p dir="auto" id="postText" class="post-text"></p>
  ${link}
  <p id="photoStatus" class="hint">${photos.get(r.ID)?.error ? "Thumbnail unavailable. Open the post on X before choosing a label." : ""}</p>
  ${operations(r)}

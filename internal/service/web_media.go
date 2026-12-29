@@ -15,10 +15,10 @@ import (
 )
 
 type posterSource struct {
-	owner string
-	until time.Time
-	file  contracts.XAttachment
-	text  string
+	owner              string
+	until              time.Time
+	file               contracts.XAttachment
+	text, name, handle string
 }
 
 func canPreview(row *HistoryRow) bool {
@@ -49,6 +49,9 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, a *browserAccess, h
 			}
 			r := h.find(other)
 			if !canPreview(r) || h.currentSources(r) == "" {
+				continue
+			}
+			if cached := a.posters[r.ID]; cached.owner == owner && now.Before(cached.until) {
 				continue
 			}
 			rows = append(rows, r)
@@ -86,6 +89,8 @@ func (s *Server) webMedia(w http.ResponseWriter, tx *sql.Tx, a *browserAccess, h
 	var err error
 	if thumbnail {
 		w.Header().Set("X-Fizz-Text", url.QueryEscape(source.text))
+		w.Header().Set("X-Fizz-Name", url.QueryEscape(source.name))
+		w.Header().Set("X-Fizz-Handle", url.QueryEscape(source.handle))
 		data, err = source.file.Thumbnail(s.x.transport)
 	} else {
 		data, err = source.file.Download(s.x.transport)
@@ -125,6 +130,7 @@ func (a *browserAccess) remember(owner string, rows []*HistoryRow, posts map[str
 			for _, f := range post.Files {
 				if f.Key == r.Key && f.Kind == r.Kind {
 					item.file = f
+					item.name, item.handle = post.DisplayName, post.Username
 					caption := []rune(post.Text)
 					item.text = string(caption[:min(320, len(caption))])
 					break

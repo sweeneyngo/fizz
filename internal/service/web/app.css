@@ -2620,3 +2620,6 @@ body[data-font="book"] .bar :is(.nav button,.sample > span,.typebox,.typebox sel
   margin: 8px 0;
 }
 .post-text:empty { display: none; }
+#postTitle, #creatorHandle { overflow-wrap: anywhere; min-width: 0; }
+#creatorHandle { margin-top: 3px; color: var(--green); }
+.hero .poster { object-fit: contain; }

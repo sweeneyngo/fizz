@@ -23,15 +23,16 @@ type XAttachment struct {
 	smaller        []string
 }
 type XPost struct {
-	ID, Author, State string
-	Text              string `json:"-"`
-	Sensitive         bool
-	Files             []XAttachment
+	ID, Author, State           string
+	Text, DisplayName, Username string `json:"-"`
+	Sensitive                   bool
+	Files                       []XAttachment
 }
 type xAuthor struct {
-	ID        string
-	Protected *bool
-	Withheld  any
+	Name, Username string
+	ID             string
+	Protected      *bool
+	Withheld       any
 }
 type xExpanded struct {
 	Data []struct {
@@ -92,7 +93,7 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 		}
 		results[id] = XPost{ID: id, State: "unknown"}
 	}
-	q := url.Values{"ids": {strings.Join(ids, ",")}, "expansions": {"author_id,attachments.media_keys"}, "tweet.fields": {"attachments,author_id,edit_history_tweet_ids,possibly_sensitive,referenced_tweets,withheld"}, "user.fields": {"protected,withheld"}, "media.fields": {"media_key,type,url,variants,duration_ms,preview_image_url"}}
+	q := url.Values{"ids": {strings.Join(ids, ",")}, "expansions": {"author_id,attachments.media_keys"}, "tweet.fields": {"attachments,author_id,edit_history_tweet_ids,possibly_sensitive,referenced_tweets,withheld"}, "user.fields": {"name,username,protected,withheld"}, "media.fields": {"media_key,type,url,variants,duration_ms,preview_image_url"}}
 	if reserve != nil {
 		q.Set("expansions", "attachments.media_keys")
 		q.Del("user.fields")
@@ -145,6 +146,7 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 			return nil, ErrProvider
 		}
 		post := XPost{ID: p.ID, Author: p.Author, Sensitive: p.Sensitive, State: "unknown"}
+		var creator xAuthor
 		public, private := false, false
 		for _, a := range r.Includes.Users {
 			if a.ID != p.Author || !numeric.MatchString(a.ID) {
@@ -156,6 +158,7 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 			if a.Protected != nil {
 				private = *a.Protected || a.Withheld != nil
 				public = !private
+				creator = a
 			}
 		}
 		repost := false
@@ -212,6 +215,7 @@ func (x *X) lookup(ids []string, tracked map[string]bool, reserve func(int) bool
 			if len(post.Files) == len(p.Attachments.Keys) {
 				post.State = "public"
 				post.Text = p.Text
+				post.DisplayName, post.Username = creator.Name, creator.Username
 			} else {
 				post.Files = nil
 			}
