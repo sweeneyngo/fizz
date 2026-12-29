@@ -52,7 +52,9 @@ async function check(browser, width, height) {
       if (action.Label === "NSFW") return route.fulfill({status:400, contentType:"text/plain",body:"Couldn’t finish saving to Immich."});
       return route.fulfill({json:{message:"Saved to Immich as SFW."}});
     }
-    if (body.Op === "usage") return route.fulfill({json:{report:{Month:"2026-12",Months:["2026-12"],ReservedCents:770,TrackedFrom:"2026-12-28T13:30:00Z",EstimatedMicros:42000,Resources:[{Resource:"Owned reads",Count:12,Micros:12000},{Resource:"Posts",Count:2,Micros:10000},{Resource:"Users",Count:1,Micros:10000},{Resource:"Media",Count:2,Micros:10000}],Features:[{Feature:"Before tracking",Cents:760},{Feature:"Imports",Cents:10,Reservations:3}],Charge:{Micros:590000,EstimateCents:770,Recorded:"2026-12-28T16:00:00Z"}}}});
+    if (body.Op === "usage" && body.Month==="2026-11")
+      return route.fulfill({json:{report:{Month:"2026-11",Months:["2026-12","2026-11"],ReservedCents:760}}});
+    if (body.Op === "usage") return route.fulfill({json:{report:{Month:"2026-12",Months:["2026-12","2026-11"],ReservedCents:770,TrackedFrom:"2026-12-28T13:30:00Z",EstimatedMicros:42000,Resources:[{Resource:"Owned reads",Count:12,Micros:12000},{Resource:"Posts",Count:2,Micros:10000},{Resource:"Users",Count:1,Micros:10000},{Resource:"Media",Count:2,Micros:10000}],Days:[{Feature:"2026-12-28",Cents:10,Reservations:3}],Features:[{Feature:"Imports",Cents:10,Reservations:3}],Charge:{Micros:590000,EstimateCents:770,Recorded:"2026-12-28T16:00:00Z"}}}});
     if (body.Op === "prepare")
       return route.fulfill({json: {ticket: "sample", pages: 1, reserved: 1}});
     errors.push(body.Op);
@@ -118,11 +120,25 @@ async function check(browser, width, height) {
   }
   await page.locator('#nav [data-page="3"]').click();
   await page.getByText("$0.59", {exact:true}).waitFor();
-  await page.getByText("Fizz request budget").waitFor();
+  assert.doesNotMatch(await page.locator("#usage").textContent(), /Before tracking|\$7.70|Fizz request budget/);
   await page.getByText("$0.042", {exact:true}).waitFor();
-  await page.getByText("$7.70 reserved", {exact:true}).waitFor();
+  assert.equal(await page.locator("#spend").isVisible(),false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
   await page.screenshot({path:"review-usage-"+width+".png", fullPage:true});
+  await page.getByText("Request activity",{exact:true}).click();
+  await page.getByText("Imports",{exact:true}).waitFor();
+  await page.getByText("2026-12-28",{exact:true}).waitFor();
+  await page.locator("#period").selectOption("2026-11");
+  await page.getByText("No tracked reads",{exact:true}).waitFor();
+  assert.doesNotMatch(await page.locator("#usage").textContent(),/Before tracking|\$0.59|\$7.60/);
+  await page.getByText("Add console total",{exact:true}).click();
+  await page.locator("#spend").fill("0.18");
+  await button("Review total").click();
+  await page.getByRole("dialog").waitFor();
+  assert.equal(requests.at(-1).Month,"2026-11");
+  assert.equal(requests.at(-1).ActualUSD,"0.18");
+  await page.locator("#cancel").click();
+  assert.deepEqual(errors, []);
   await page.close();
 }
 

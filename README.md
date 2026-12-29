@@ -93,11 +93,11 @@ Open [Usage](http://127.0.0.1:18787/ui/#usage) directly to avoid loading thumbna
 
 The estimate counts returned posts, users, media and owned reads once per type and UTC day. It uses [X list prices](https://docs.x.com/x-api/getting-started/pricing) and assumes owner pricing for likes and bookmarks. It starts at the first tracked read, with no backfill. Reports expose only totals. The encrypted account record uses daily fingerprints to recognize repeats and replaces them on the next day with reads. X may charge differently.
 
-Fizz groups new X reservations by feature and UTC day. A batch can include multiple posts, an empty page can still reserve budget, and failed reads still count. Earlier reservations appear under **Before tracking**. The amounts exclude hosting, storage and network costs.
+Fizz groups new X reservations by feature and UTC day. A batch can include multiple posts, an empty page can still reserve budget, and failed reads still count. Earlier reservations still count toward the local limit. Usage shows only tracked activity by feature and date. The amounts exclude hosting, storage and network costs.
 
 To compare, enter the Fizz app’s month-to-date USD spend from the [X Developer Console](https://console.x.com/) in Usage, or run `local/fizz admin x usage --month YYYY-MM --actual-usd AMOUNT --confirm`. Use the same UTC month. Leave it blank if Fizz’s spend cannot be isolated. A credit balance or top-up does not measure spend.
 
-The latest entry for each month is stored locally with the budget reserved at that moment. Updating the entry replaces the previous total. It never changes the budget or bills the account. Actual spend is monthly, while the feature split is estimated.
+The latest entry for each month is stored locally with the budget reserved at that moment. Updating the entry replaces the previous total. It never changes the budget or bills the account. The feature breakdown counts requests, not charges.
 
 ## Project status
 

@@ -17,7 +17,7 @@ func TestUsageRollover(t *testing.T) {
 	b.reserve("Thumbnails", 4, now)
 	b.reserve("Imports", 3, now.Add(time.Minute))
 	old, err := b.report("2026-12")
-	if err != nil || old.ReservedCents != 774 || len(old.Features) != 2 || old.Features[1].Reservations != 2 || old.Days[0].Cents != 7 || old.Charge != nil {
+	if err != nil || old.ReservedCents != 774 || len(old.Features) != 1 || old.Features[0].Feature != "Thumbnails" || old.Features[0].Reservations != 2 || old.Days[0].Cents != 7 || old.Charge != nil {
 		t.Fatal("historical estimates", old)
 	}
 	current, _ := b.report("")

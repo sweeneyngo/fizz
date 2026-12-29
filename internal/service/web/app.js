@@ -852,65 +852,53 @@ const money = new Intl.NumberFormat("en-US", {
   currency: "USD",
   maximumFractionDigits: 6,
 });
-const dollars = (cents) => money.format(cents / 100);
-function costTable(lines, title, total) {
-  return `<table><thead><tr><th>${title}</th><th>Count</th><th>Reserved</th></tr></thead>
- <tbody>${lines
-   .map(
-     (
-       l,
-     ) => `<tr><th scope="row">${esc(l.Feature)}<span class="meter"><i style="width:${(100 * l.Cents) / Math.max(total, 1)}%"></i></span></th>
- <td>${l.Reservations || "–"}</td><td>${dollars(l.Cents)}</td></tr>`,
-   )
-   .join("")}</tbody></table>`;
+const usageDate = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  hourCycle: "h23", timeZone: "UTC",
+});
+function requestTable(lines, title) {
+  if (!lines?.length) return "";
+  return `<table><thead><tr><th>${title}</th><th>Requests</th></tr></thead>
+    <tbody>${lines.map(l => `<tr><th scope="row">${esc(l.Feature)}</th><td>${l.Reservations}</td></tr>`).join("")}</tbody></table>`;
 }
-function resourceEstimate(u) {
-  if (!u.Resources?.length) return `<h3>Estimated X cost</h3>
-    <p class="hint">No resource counts for this month yet. Tracking starts with your first X read after the update. Earlier requests are shown only in the budget.</p>`;
-  return `<h3>Estimated X cost</h3>
-    <strong class="amount">${money.format(u.EstimatedMicros / 1e6)}</strong>
-    <p class="hint">Reads tracked since ${new Date(u.TrackedFrom).toISOString().slice(0, 16).replace("T", " ")} UTC. Earlier activity is excluded.</p>
-    <table><thead><tr><th>Resource</th><th>Reads</th><th>Cost</th></tr></thead>
-    <tbody>${u.Resources.map(r => `<tr><th scope="row">${esc(r.Resource)}</th><td>${r.Count}</td><td>${money.format(r.Micros / 1e6)}</td></tr>`).join("")}</tbody></table>
-    <p class="hint">Each resource counts once per UTC day in its category. Owned reads assume your app qualifies for the discount on likes and bookmarks. X may bill differently.</p>`;
+function readTable(resources) {
+  if (!resources?.length) return "";
+  return `<h3>Cost by resource</h3>
+    <table><thead><tr><th>Resource</th><th>Reads</th><th>Estimate</th></tr></thead>
+    <tbody>${resources.map(r => `<tr><th scope="row">${esc(r.Resource)}</th><td>${r.Count}</td><td>${money.format(r.Micros / 1e6)}</td></tr>`).join("")}</tbody></table>`;
 }
 async function usage(month) {
   const { report: u, revision } = await api("usage", { Month: month });
   usageMonth = u.Month;
   usageRevision = revision;
   const a = u.Charge;
-  const features = u.Features || [];
-  const before = features.some((f) => !f.Reservations);
-
+  const activity = requestTable(u.Features, "Feature") + requestTable(u.Days, "Date · UTC");
+  const reads = readTable(u.Resources);
   $("usage").innerHTML = `
- <div class="spread title"><div><h1>Usage</h1><p class="muted">X API · Monthly figures in USD</p></div>
- <select id="period" aria-label="Usage month">${u.Months.map((m) => `<option ${m === u.Month ? "selected" : ""} value="${m}">${m} UTC</option>`).join("")}</select></div>
- <div class="board">
- <section class="panel statement">
- ${resourceEstimate(u)}
- <div class="rule"></div>
- <h3>X console total</h3>
- ${
-   a
-     ? `<strong class="amount">${money.format(a.Micros / 1e6)}</strong>
- <p class="hint">You entered this total on ${date(a.Recorded)}. It doesn’t update automatically.</p>`
-     : '<p class="hint">Enter the total from X to compare it with the estimate.</p>'
- }
-
- <label for="spend">${a ? "Update" : "Record"} app spend · ${u.Month} UTC</label>
- <p class="hint">Use Fizz’s monthly usage cost from the <a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X Developer Console ↗</a>. The balance shows credits left. Exclude purchases and other apps.</p>
- <div class="actions"><input id="spend" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button id="recordCharge" class="primary">Review total</button></div>
- <p class="hint">Saved locally. This never changes X billing.</p>
- </section>
- <section class="ledger">
- <h3>Fizz request budget</h3>
- <p class="hint"><b>${dollars(u.ReservedCents)} reserved</b> toward Fizz’s local limit. These reservations include failed requests and repeat lookups.</p>
- ${features.length ? costTable(features, "Feature", u.ReservedCents) : '<p class="hint">No reservations for this month.</p>'}
- <p class="hint">One request can cover several posts. Review and save on the same UTC day to reduce repeat charges.</p>
- ${before ? '<p class="hint">Before tracking includes earlier reservations with no feature or date recorded.</p>' : ""}
- ${u.Days?.length ? `<details><summary>Daily breakdown · UTC</summary>${costTable(u.Days, "Date", u.ReservedCents)}</details>` : ""}
- </section>
- </div>`;
+    <div class="spread title"><h1>Usage</h1>
+    <select id="period" aria-label="Usage month">${u.Months.map(m => `<option ${m === u.Month ? "selected" : ""} value="${m}">${m} UTC</option>`).join("")}</select></div>
+    <div class="board">
+      <section class="panel statement">
+        <h3>Estimated X cost</h3>
+        ${reads ? `<strong class="amount">${money.format(u.EstimatedMicros / 1e6)}</strong>
+          <p class="hint">Tracked since ${usageDate.format(new Date(u.TrackedFrom))} UTC</p>`
+          : '<p>No tracked reads</p>'}
+        ${a ? `<div class="rule"></div><h3>X console total</h3>
+          <strong class="amount">${money.format(a.Micros / 1e6)}</strong>
+          <p class="hint">Entered ${usageDate.format(new Date(a.Recorded))} UTC</p>`
+          : '<p class="hint">Check your <a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X console ↗</a> for actual spend.</p>'}
+        <details>
+          <summary>${a ? "Edit" : "Add"} console total</summary>
+          <p class="hint">${a ? '<a href="https://console.x.com/" target="_blank" rel="noopener noreferrer">X console ↗</a> · ' : ""}Use Fizz’s monthly spend, excluding top-ups.</p>
+          <label for="spend">Total in USD · ${u.Month}</label>
+          <div class="actions"><input id="spend" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button id="recordCharge" class="primary">Review total</button></div>
+        </details>
+      </section>
+      ${reads || activity ? `<section class="ledger">
+        ${reads}
+        ${activity ? `<details><summary>Request activity</summary>${activity}</details>` : ""}
+      </section>` : ""}
+    </div>`;
   $("period").onchange = (e) => run(() => usage(e.target.value));
   entrance($("usage"));
 }
