@@ -651,7 +651,7 @@ function detail(r) {
 }
 
 async function prepare(Action, Label = "") {
-  const r = Action === "refresh" ? null : selected;
+  const r = selected;
   const result = await api("prepare", {
     Action,
     Label,
@@ -661,14 +661,27 @@ async function prepare(Action, Label = "") {
   ticket = result.ticket;
   snap.Reserved = result.reserved;
   snap.Pages = result.pages;
-  if (Action !== "refresh" && Action !== "retry") return confirmAction();
-  $("prompt").textContent = Action === "refresh" ? "Refresh links?" : "Try again?";
-  $("explain").textContent = Action === "refresh"
-    ? "Fizz will check your likes and bookmarks and load post details and thumbnails as you review. This uses X credits. You choose what goes to Immich."
-    : !r.Key ? "Check this post on X again."
+  if (Action !== "retry") return confirmAction();
+  $("refreshMode").hidden = true;
+  $("prompt").textContent = "Try again?";
+  $("explain").textContent = !r.Key ? "Check this post on X again."
     : r.Action === "assess" ? "Download this attachment again for classification only."
     : "Check for an existing copy and finish saving to Immich" + (r.Override ? " as " + r.Override : "") + ".";
-  $("yes").textContent = Action === "refresh" ? "Refresh links" : "Try again";
+  $("yes").textContent = "Try again";
+  $("dialog").showModal();
+  $("cancel").focus();
+}
+const refreshIntent = Symbol("refresh");
+function showRefresh() {
+  ticket = refreshIntent;
+  const first = !snap.Refreshed || snap.Refreshed.startsWith("0001");
+  $("refreshMode").hidden = first;
+  $("fullRefresh").checked = first;
+  $("prompt").textContent = "Refresh links?";
+  $("explain").textContent = first
+    ? "Fizz will check all your likes and bookmarks to set up the queue. This uses X credits."
+    : "Check recent likes and bookmarks for new media. A full refresh also checks older posts and may use more X credits.";
+  $("yes").textContent = "Refresh links";
   $("dialog").showModal();
   $("cancel").focus();
 }
@@ -679,7 +692,10 @@ async function confirmAction() {
   document.body.inert = true;
   notify("Working…");
   try {
-    const result = await api("confirm", { Ticket });
+    const approval = Ticket === refreshIntent ? (await api("prepare", {
+      Action: $("fullRefresh").checked ? "full" : "refresh",
+    })).ticket : Ticket;
+    const result = await api("confirm", { Ticket: approval });
     if (result instanceof Blob) {
       showPreview(result);
       notify("");
@@ -778,7 +794,7 @@ document.addEventListener("click", (e) => {
       $("rows").querySelector(".selected")?.focus();
       break;
     case "refresh":
-      run(() => prepare("refresh"));
+      showRefresh();
       break;
     case "closePreview":
       render();
@@ -896,6 +912,7 @@ async function prepareCharge() {
     Revision: usageRevision,
   });
   ticket = id;
+  $("refreshMode").hidden = true;
   $("prompt").textContent = "Save X spend?";
   $("explain").textContent =
     `Record ${money.format(Number(ActualUSD))} for ${usageMonth} UTC. This replaces any previous entry for that month. No X requests or payments.`;

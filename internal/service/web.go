@@ -283,11 +283,16 @@ func (s *Server) browserUI(w http.ResponseWriter, r *http.Request, path, site st
 			send(map[string]string{"message": "Saved X spend locally."})
 			return
 		}
+		if cmd.Value == "refresh" {
+			a.posters = nil
+		}
 		switch cmd.Value {
 		case "skip":
 			out.Message = "Skipped. You can reopen this item from History."
 		case "reopen":
 			out.Message = "Returned to the queue."
+		case "recent":
+			out.Message = "Checked recent likes and bookmarks. Use a full refresh to check for removals."
 		case "refresh":
 			out.Message = "Updated your likes and bookmarks."
 		case "inspect":
@@ -321,7 +326,11 @@ func uiCommand(req uiRequest, h *historyIndex) (Command, error) {
 		}
 		return Command{Op: "x", Value: "usage", Month: req.Month, ActualUSD: req.ActualUSD}, nil
 	}
-	if req.Action == "refresh" && req.ID == "" && req.Label == "" {
+	if (req.Action == "refresh" || req.Action == "full") && req.ID == "" && req.Label == "" {
+		cmd.Value = "refresh"
+		if req.Action == "refresh" && h.Current != nil {
+			cmd.Value = "recent"
+		}
 		return cmd, nil
 	}
 	row := h.find(req.ID)

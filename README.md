@@ -10,14 +10,14 @@ Sign in through Cloudflare Access from your phone or computer. The server runs F
 
 | In Fizz | What happens |
 | --- | --- |
-| **Refresh links** | Manually check likes and bookmarks. A post in both appears once. Daily checks are off. |
+| **Refresh links** | The first check covers both feeds. Later checks stop after a page overlaps the previous window. Choose **Full refresh including removals** to check older posts. Daily checks are off. |
 | **Queue** | Review one item at a time or switch to **List** to filter by source and status. Open **…** for Details and Activity. |
 | **Open on X** or **Preview** | Visit the original post or tap to load a full preview in Fizz. Closing the preview releases the browser copy. Previewing alone never imports a file. |
 | **SFW** or **NSFW** | Tap a tag once to approve and start the individual import. The original goes into your Immich timeline with its metadata and any audio. No album is required. |
 | **Skip** | Record the decision without changing X. You can reopen a skipped item while it is current. |
 | **Usage** | See the monthly spend you enter and a separate breakdown of the local request budget. Open the app with `#usage` to avoid thumbnail requests. |
 
-When you reach a link, Fizz looks up details for up to five queued posts at once. Visible thumbnails can load automatically, may contain sensitive material and can use X credits. Full previews and imports each require approval. Fizz never unlikes or unbookmarks posts.
+Fizz skips text-only posts using attachment fields from the feeds. The signed-in session reuses small thumbnails and creator details for up to ten minutes. Previews and imports still verify the source. When you reach a link, Fizz looks up details for up to five queued posts at once. Visible thumbnails can load automatically, may contain sensitive material and can use X credits. Full previews and imports each require approval. Fizz never unlikes or unbookmarks posts.
 
 ## What stays in the queue?
 
