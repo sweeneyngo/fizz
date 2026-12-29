@@ -4,7 +4,7 @@
 
 ## V0 release checklist
 
-The hosted pilot serves one owner through Cloudflare Access. Daily checks are off. The CLI and local two-user walkthrough remain available separately. The original brief below records earlier scope decisions.
+The hosted pilot serves one owner through Cloudflare Access. Scheduled X checks are off. Daily encrypted backups are enabled. The CLI and local two-user walkthrough remain available separately. The original brief below records earlier scope decisions.
 
 | Area | Verified | Still open |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ The hosted pilot serves one owner through Cloudflare Access. Daily checks are of
 | Discovery | Read-only likes and bookmarks, historical pagination, membership refresh and durable decisions | Confirm the original X use case, including display, offline copies, inference and retention. Resolve change and removal obligations before broader use. |
 | Recovery | Simulated token rotation, Access expiry and incomplete feeds. Local two-user recovery with generated sources | Verify reconnect on an isolated installation without invalidating the live account. |
 | Classifier | CPU inference, threshold checks, repeatability on generated benign scenes, sampled video checks | Missed NSFW cases remain unmeasured. Keep uncertain decisions manual. |
-| Operations | Encrypted owner snapshot restored in isolation on the deployment host | Backups are on demand. Decide on automatic retention and independent disaster recovery. Immich originals need separate backups. |
+| Operations | [Daily encrypted backups](deploy/README.md#daily-encrypted-backups) keep 30 verified snapshots. An isolated restore served saved thumbnails and creator IDs offline. | Verify off-host recovery and back up Immich originals separately. |
 
 ## After V0
 
