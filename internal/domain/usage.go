@@ -8,9 +8,11 @@ type XUsageLine struct {
 	Reservations, Cents int
 }
 type XCharge struct {
-	Micros        int64
-	Recorded      time.Time
-	EstimateCents int
+	Micros   int64
+	Recorded time.Time
+	// Resource estimate when the total was entered. Nil without tracked reads
+	// or for older entries, which stored only local reservations.
+	EstimatedMicros *int64
 }
 type XResourceLine struct {
 	Resource string

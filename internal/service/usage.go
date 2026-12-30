@@ -159,8 +159,12 @@ func usageText(u *XUsage) string {
 		}
 	}
 	if a := u.Charge; a != nil {
-		estimate := int64(a.EstimateCents) * 10000
-		fmt.Fprintf(&out, "X spend entered %s · %s actual vs %s reserved then · actual minus estimate %s\n", a.Recorded.UTC().Format(time.RFC3339), usd(a.Micros), usd(estimate), usd(a.Micros-estimate))
+		fmt.Fprintf(&out, "X spend entered %s · %s actual", a.Recorded.UTC().Format(time.RFC3339), usd(a.Micros))
+		if a.EstimatedMicros != nil {
+			fmt.Fprintf(&out, " vs %s estimated then · actual minus estimate %s\n", usd(*a.EstimatedMicros), usd(a.Micros-*a.EstimatedMicros))
+		} else {
+			out.WriteString(" · no resource estimate saved with this entry\n")
+		}
 	} else {
 		out.WriteString("X spend unknown. Record the app total with --month YYYY-MM --actual-usd AMOUNT --confirm.\n")
 	}
@@ -196,7 +200,11 @@ func (x *liveX) usage(tx *sql.Tx, actor string, r *xRecord, c Command) (Response
 		if err != nil {
 			return out, err
 		}
-		u.Charge = &XCharge{Micros: amount, Recorded: time.Now().UTC(), EstimateCents: u.ReservedCents}
+		u.Charge = &XCharge{Micros: amount, Recorded: time.Now().UTC()}
+		if len(u.Resources) > 0 {
+			estimate := u.EstimatedMicros
+			u.Charge.EstimatedMicros = &estimate
+		}
 		r.Budget.Usage[u.Month].Charge = u.Charge
 		if x.write(tx, actor, r) != nil {
 			return out, internal

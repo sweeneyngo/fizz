@@ -56,7 +56,7 @@ async function check(browser, width, height) {
     }
     if (body.Op === "usage" && body.Month==="2026-11")
       return route.fulfill({json:{report:{Month:"2026-11",Months:["2026-12","2026-11"],ReservedCents:760}}});
-    if (body.Op === "usage") return route.fulfill({json:{report:{Month:"2026-12",Months:["2026-12","2026-11"],ReservedCents:770,TrackedFrom:"2026-12-28T13:30:00Z",EstimatedMicros:42000,Resources:[{Resource:"Owned reads",Count:12,Micros:12000},{Resource:"Posts",Count:2,Micros:10000},{Resource:"Users",Count:1,Micros:10000},{Resource:"Media",Count:2,Micros:10000}],Days:[{Feature:"2026-12-28",Cents:10,Reservations:3}],Features:[{Feature:"Imports",Cents:10,Reservations:3}],Charge:{Micros:590000,EstimateCents:770,Recorded:"2026-12-28T16:00:00Z"}}}});
+    if (body.Op === "usage") return route.fulfill({json:{report:{Month:"2026-12",Months:["2026-12","2026-11"],ReservedCents:770,TrackedFrom:"2026-12-28T13:30:00Z",EstimatedMicros:42000,Resources:[{Resource:"Owned reads",Count:12,Micros:12000},{Resource:"Posts",Count:2,Micros:10000},{Resource:"Users",Count:1,Micros:10000},{Resource:"Media",Count:2,Micros:10000}],Days:[{Feature:"2026-12-28",Cents:10,Reservations:3}],Features:[{Feature:"Imports",Cents:10,Reservations:3}],Charge:{Micros:590000,EstimatedMicros:42000,Recorded:"2026-12-28T16:00:00Z"}}}});
     if (body.Op === "prepare")
       return route.fulfill({json: {ticket: "sample", pages: 1, reserved: 1}});
     errors.push(body.Op);

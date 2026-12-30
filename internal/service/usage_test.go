@@ -71,16 +71,21 @@ func TestUsageComparison(t *testing.T) {
 		t.Fatal("storage")
 	}
 	record.Budget.reserve("Imports", 3, time.Now())
+	record.Budget.observe(contracts.XPostRead, "123")
 	if s.x.write(tx, "admin", record) != nil || tx.Commit() != nil {
 		t.Fatal("write")
 	}
 	out := cli(Command{}, true)
-	if out.Usage.ReservedCents != 3 || out.Usage.Charge.Micros != 12500 || out.Usage.Charge.EstimateCents != 0 || !strings.Contains(out.Message, "$0.0125") {
+	if out.Usage.ReservedCents != 3 || out.Usage.Charge.Micros != 12500 || out.Usage.Charge.EstimatedMicros != nil || !strings.Contains(out.Message, "$0.0125 actual · no resource estimate") {
+		t.Fatal(out.Message)
+	}
+	out = cli(Command{Month: month, ActualUSD: "0.0125", Confirm: true}, true)
+	if !strings.Contains(out.Message, "$0.0125 actual vs $0.005 estimated then · actual minus estimate $0.0075") {
 		t.Fatal(out.Message)
 	}
 	cli(Command{Month: month, ActualUSD: "0", Confirm: true}, true)
 	tab.send(uiRequest{Op: "usage"}, 200, &view)
-	if view.Report.Charge.Micros != 0 || view.Report.Charge.EstimateCents != 3 {
+	if a := view.Report.Charge; a.Micros != 0 || a.EstimatedMicros == nil || *a.EstimatedMicros != 5000 {
 		t.Fatal("zero spend or frozen snapshot")
 	}
 }
