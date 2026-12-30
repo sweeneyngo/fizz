@@ -15,7 +15,7 @@ func TestDecision(t *testing.T) {
 		p float64
 		l domain.Label
 	}{
-		{0, domain.Safe}, {.05, domain.Safe}, {.051, domain.Review}, {.89, domain.Review}, {.9, domain.Sensitive}, {1, domain.Sensitive},
+		{0, domain.Review}, {.05, domain.Review}, {.89, domain.Review}, {.9, domain.Sensitive}, {1, domain.Sensitive},
 	} {
 		r, e := decision(tc.p)
 		if e != nil || r.Label != tc.l || r.Risk == nil || *r.Risk != tc.p || r.Confidence != math.Max(tc.p, 1-tc.p) {
@@ -82,7 +82,7 @@ func TestCorruptWeights(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if f.Name() == "mobilenet_v2_mid.bin" {
+		if f.Name() == "model.onnx" {
 			b[0] ^= 1
 		}
 		if e = os.WriteFile(filepath.Join(tmp, f.Name()), b, 0600); e != nil {
@@ -131,6 +131,9 @@ func TestBenignScenes(t *testing.T) {
 				b, e := w.Predict(im)
 				if e != nil || b.Risk == nil || a.Label != b.Label || math.Abs(*a.Risk-*b.Risk) > 1e-6 {
 					t.Fatal("inconsistent repeat", e)
+				}
+				if a.Label == domain.Safe {
+					t.Fatal("classifier marked media SFW")
 				}
 				counts[a.Label]++
 			}

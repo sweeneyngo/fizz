@@ -349,7 +349,7 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		f.Label = a.override
 	}
 
-	if !a.override.Confirmed() && !eligibleLabel(f.Label, a.post.Sensitive, sampled) {
+	if !a.override.Confirmed() && f.Label != Sensitive {
 		out.Message = "Review required. No score."
 		if f.Risk != nil {
 			out.Message = fmt.Sprintf("Review required. Risk %.1f%%, sampled=%t, sensitive hint=%t", *f.Risk*100, sampled, a.post.Sensitive)
@@ -411,10 +411,6 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	v.Status = "current"
 	out.Message = fmt.Sprintf("Verified private upload and %s tag.", v.Label)
 	return nil
-}
-
-func eligibleLabel(label Label, sensitive, sampled bool) bool {
-	return label == Sensitive || label == Safe && !sensitive && !sampled
 }
 
 func sourceState(v *xCopy, p contracts.XPost) string {

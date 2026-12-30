@@ -12,31 +12,24 @@ import (
 
 func (u *Account) thresholds() {
 	if u.SensitiveMin == 0 {
-		u.SafeMax = 5
 		u.SensitiveMin = 90
 	}
 }
+
+// A score can suggest NSFW or ask for review. Only the owner can choose SFW.
 func (u *Account) decide(f *Attachment) {
 	u.thresholds()
 	f.Label = Review
-	if f.Risk == nil {
-		return
-	}
-	switch {
-	case *f.Risk <= float64(u.SafeMax)/100:
-		f.Label = Safe
-	case *f.Risk >= float64(u.SensitiveMin)/100:
+	if f.Risk != nil && *f.Risk >= float64(u.SensitiveMin)/100 {
 		f.Label = Sensitive
 	}
 }
 func (u *Account) limits(c Command) error {
-	a, e := strconv.Atoi(c.ID)
-	b, err := strconv.Atoi(c.Value)
-	if e != nil || err != nil || a < 0 || a >= 50 || b <= 50 || b > 100 {
-		return errors.New("use thresholds SAFE_MAX (0-49) NSFW_MIN (51-100)")
+	n, e := strconv.Atoi(c.Value)
+	if e != nil || n <= 50 || n > 100 {
+		return errors.New("use thresholds NSFW_MIN (51-100)")
 	}
-	u.SafeMax = a
-	u.SensitiveMin = b
+	u.SensitiveMin = n
 	for _, i := range u.Queue {
 		if i.Import != nil && i.State == Pending && !i.Import.Queued {
 			u.decide(&i.Files[0])

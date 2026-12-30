@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 base=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp ../model/* "$tmp/"
+cp nsfwjs/* "$tmp/"
 cp *.cjs samples.sh "$tmp/"
 cd "$tmp"
 sh samples.sh

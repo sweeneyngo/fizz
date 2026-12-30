@@ -5,4 +5,4 @@
 !go.sum
 !local/model/package*.json
 !local/model/*.cjs
-!local/model/tfjs.LICENSE
+!local/model/onnxruntime.LICENSE

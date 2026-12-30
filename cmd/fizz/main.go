@@ -24,7 +24,7 @@ import (
 const usage = `Fizz | private media review
   import FILE... [--json]       stage JPEG, PNG, GIF or MP4 (128 MiB each)
   list --source manual          show ID | rescore ID
-  thresholds 5 90               set manual SFW ceiling and NSFW floor (%)
+  thresholds 90                 set manual NSFW floor (%), lower scores need review
   label ID SFW|NSFW|reset       override or restore model decision
   queue ID --album Artwork --confirm    share original in background
   approve ID --album Artwork --confirm  share original now
@@ -101,7 +101,9 @@ func parse(args []string) (c Command, j bool, e error) {
 		return v
 	}
 	switch c.Op {
-	case "label", "thresholds":
+	case "thresholds":
+		c.Value = take()
+	case "label":
 		c.ID = take()
 		c.Value = take()
 	case "personal":
@@ -341,7 +343,7 @@ func send(c Command, j bool, media *uploadInput, observe func([]*Item), response
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	defer w.Flush()
 	for _, s := range out.Status {
-		fmt.Fprintf(w, "Manual thresholds  SFW ≤%d%%  NSFW ≥%d%%\n", s.SafeMax, s.SensitiveMin)
+		fmt.Fprintf(w, "Manual threshold  NSFW ≥%d%%, SFW only by your label\n", s.SensitiveMin)
 		fmt.Fprintf(w, "%s\tdestination=%s classifier=%s fixture-feed=%t immich=%t paused=%t album=%s cleanup=%t delegate=%t refresh=%t poll=%t likes=%t bookmarks=%t\tassets=%d uploads=%d classified=%d removed=%d\n", s.User, s.Destination, s.Classifier, s.X, s.Immich, s.Paused, s.Album, s.Cleanup, s.Delegate, s.Refresh, s.Poll, s.Sources["likes"], s.Sources["bookmarks"], s.Assets, s.Uploads, s.Inferences, s.Removals)
 	}
 	if len(out.Items) > 0 {
