@@ -29,7 +29,7 @@ func TestPersonalDestination(t *testing.T) {
 	data := picture(100)
 	sum := sha1.Sum(data)
 	created, placed, requests := 0, false, 0
-	tagged := false
+	tagged, tagID, tagValue := false, "safe", "SFW"
 	uploads := 0
 	failTag := true
 	transport := xTransport(func(r *http.Request) (int, string) {
@@ -53,8 +53,8 @@ func TestPersonalDestination(t *testing.T) {
 		case "GET /api/albums/target":
 			return 200, `{"id":"target","albumName":"Fizz Test","shared":false,"hasSharedLink":false,"albumUsers":[{"role":"owner","user":{"id":"owner"}}]}`
 		case "GET /api/tags":
-			return 200, `[{"id":"safe","value":"SFW"}]`
-		case "PUT /api/tags/safe/assets":
+			return 200, `[{"id":"safe","value":"SFW"},{"id":"nsfw","value":"NSFW"}]`
+		case "PUT /api/tags/" + tagID + "/assets":
 			if failTag {
 				return 503, ""
 			}
@@ -66,7 +66,7 @@ func TestPersonalDestination(t *testing.T) {
 		case "GET /api/assets/asset":
 			tags := "[]"
 			if tagged {
-				tags = `[{"id":"safe","value":"SFW"}]`
+				tags = `[{"id":"` + tagID + `","value":"` + tagValue + `"}]`
 			}
 			return 200, `{"tags":` + tags + `,"id":"asset","ownerId":"owner","type":"IMAGE","isOffline":false,"isTrashed":false,"checksum":"` + base64.StdEncoding.EncodeToString(sum[:]) + `"}`
 		case "PUT /api/albums/target/assets":
@@ -190,11 +190,14 @@ func TestPersonalDestination(t *testing.T) {
 		pull := Command{Op: "personal", Value: "x-import", ID: plan.Items[0].Files[0].ID}
 		run("admin", pull, false)
 		pull.Confirm = true
-		s.UseClassifier(testRisk(.5))
-		if !strings.Contains(run("admin", pull, true).Message, "Review") || uploads != 1 {
-			t.Fatal("review")
+		for _, risk := range []testRisk{.01, .5} {
+			s.UseClassifier(risk)
+			if !strings.Contains(run("admin", pull, true).Message, "Review") || uploads != 1 {
+				t.Fatal("review", risk)
+			}
 		}
-		s.UseClassifier(testRisk(.01))
+		s.UseClassifier(testRisk(.97))
+		tagID, tagValue = "nsfw", "NSFW"
 		placed, tagged, failTag = false, false, true
 		run("admin", pull, false)
 		if uploads != 2 || !placed || tagged {
@@ -208,7 +211,7 @@ func TestPersonalDestination(t *testing.T) {
 		if uploads != 2 || !tagged {
 			t.Fatal("retry")
 		}
-		if !strings.Contains(run("admin", Command{Op: "personal", Value: "x-verify", Confirm: true}, true).Message, "1 SFW") {
+		if !strings.Contains(run("admin", Command{Op: "personal", Value: "x-verify", Confirm: true}, true).Message, "1 NSFW") {
 			t.Fatal("verification")
 		}
 		for _, v := range []string{"current", "edit", "private", "deleted", "error"} {
@@ -262,8 +265,16 @@ func TestPersonalDestination(t *testing.T) {
 	run("admin", Command{Op: "personal", Value: "status"}, false)
 }
 
-func TestEligibleLabel(t *testing.T) {
-	if eligibleLabel(Safe, true, false) || eligibleLabel(Safe, false, true) || eligibleLabel(Review, false, false) || !eligibleLabel(Sensitive, true, true) || !eligibleLabel(Safe, false, false) {
-		t.Fatal("unsafe label decision")
+func TestScoreNeverSelectsSFW(t *testing.T) {
+	u := newAccount("admin")
+	for risk, want := range map[float64]Label{0: Review, .05: Review, .899: Review, .9: Sensitive, 1: Sensitive} {
+		f := Attachment{Result: Result{Risk: &risk, Label: Safe}}
+		if u.decide(&f); f.Label != want {
+			t.Fatal(risk, f.Label)
+		}
+	}
+	f := Attachment{Result: Result{Label: Safe}}
+	if u.decide(&f); f.Label != Review {
+		t.Fatal("missing score labelled")
 	}
 }

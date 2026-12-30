@@ -1,9 +1,6 @@
 {
   "dependencies": {
-    "@tensorflow/tfjs": "4.22.0",
-    "@tensorflow/tfjs-backend-wasm": "4.22.0",
     "esbuild": "0.28.2",
-    "nsfwjs": "4.4.0",
-    "pngjs": "7.0.0"
+    "onnxruntime-web": "1.31.1"
   }
 }

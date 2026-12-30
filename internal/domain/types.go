@@ -162,7 +162,7 @@ type Response struct {
 	Status          []Status
 }
 type Status struct {
-	SafeMax, SensitiveMin                                      int
+	SensitiveMin                                               int
 	Classifier                                                 string
 	Destination                                                string
 	User                                                       string

@@ -28,7 +28,23 @@ The [API](https://api.immich.app/endpoints/assets/uploadAsset) and [native tags]
 
 ## Classifier decision
 
-The hosted and Mac installations use NSFWJS MobileNetV2Mid. The default offline walkthrough retains the deterministic mock. Run `local/benchmark/run` on Apple Silicon to download the pinned candidates and samples, run each sequentially, and remove the temporary workspace. No weights are stored in Git. The Marqo benchmark is a separate Go module with no ONNX dependency in Fizz.
+The hosted and Mac installations use [OwenElliott image-safety-classifier-s](https://huggingface.co/OwenElliott/image-safety-classifier-s) on ONNX Runtime Web. It replaced NSFWJS MobileNetV2Mid, which missed some NSFW media and scored it no higher than harmless images. The default offline walkthrough retains the deterministic mock.
+
+### Current model
+
+- **Weights:** 22.6 MB, revision `68667681a0a99593d9d1abcc70d83b6a400e6406`, SHA-256 `fef443ed68ae25ed693b6fef9e456071692ed3963cff4168acb39c3de6f017e7`. This is above the original 10 MB target, accepted for better recall. The installed bundle is 36.9 MB including WASM.
+- **License:** MIT, with an Apache-2.0 notice for SwiftFormer. ONNX Runtime is MIT. The build downloads the weights and notices from the pinned revision and checks each hash. The worker checks the weights again at startup.
+- **Input:** RGB frames over private pipes, with transparency composited on white in Go. Antialiased bilinear resize to 224×224, NCHW floats from 0 to 255. Normalization and softmax are in the graph.
+- **Output:** NSFL, NSFW, SFW. Risk is the sum of the first two.
+- **Labels:** threshold version t1 labels a risk of at least 0.90 NSFW. Everything else needs review. Only the owner can choose SFW. Harmless images score well above zero with this model, so a low score is not a probability of being unsafe.
+
+Overrides take priority. Errors require review. GIF and video processing use bounded frames, with the highest risk taking precedence. Frame samples cannot guarantee whole-video safety. No label grants rights to store or share any media.
+
+`local/benchmark/compare.cjs` compares candidates offline on your own labeled folders. It prints item numbers and scores only.
+
+### Original comparison
+
+This is the earlier benchmark that selected MobileNetV2Mid. Run `local/benchmark/run` on Apple Silicon to download the pinned candidates and samples, run each sequentially, and remove the temporary workspace. No weights are stored in Git. The Marqo benchmark is a separate Go module with no ONNX dependency in Fizz.
 
 The benign batch contains ten [scikit-image samples](https://github.com/scikit-image/scikit-image/tree/v0.25.2/skimage/data) and six [Twemoji illustrations](https://github.com/twitter/twemoji/tree/v14.0.2) by Twitter and other contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It includes people, sports, objects, animals and textures. None is an explicit example. This small batch cannot measure missed NSFW cases, general accuracy, or calibration. The benchmark used no user media.
 
@@ -39,15 +55,15 @@ The benign batch contains ten [scikit-image samples](https://github.com/scikit-i
 | MobileNetV2Mid, binary loader | 4.30 MB | 0/16 | 0/16 | 24.3 ms | 26.3 ms | 208 MiB |
 | Marqo INT8 on ONNX Runtime 1.32 | 6.66 MB | 0/16 | 16/16 | 45.1 ms | 58.7 ms | 172 MiB |
 
-Timings include preprocessing and inference after one warmup. They exclude image decoding, IPC and download. Peak RSS includes model initialization. The selected loader matches all 16 reference scores to five decimal places without expanding base64 shards at runtime. Its installed bundle is 7.95 MB total including weights, graph, WASM and license notices. It uses the existing Node executable. ONNX Runtime alone added about 45 MiB. Original Marqo weights exceed the 10 MB target at 22.4 MB and were excluded. The models have different score distributions. These numbers describe one conservative operating point, not a ranking of recall.
+Timings include preprocessing and inference after one warmup. They exclude image decoding, IPC and download. Peak RSS includes model initialization. The MobileNetV2Mid binary loader matches all 16 reference scores to five decimal places without expanding base64 shards at runtime. Its installed bundle is 7.95 MB total including weights, graph, WASM and license notices. It uses the existing Node executable. ONNX Runtime alone added about 45 MiB. Original Marqo weights exceed the 10 MB target at 22.4 MB and were excluded. The models have different score distributions. These numbers describe one conservative operating point, not a ranking of recall.
 
-[NSFWJS 4.4.0](https://www.npmjs.com/package/nsfwjs/v/4.4.0) ships the two MobileNet models under the package MIT license. [TensorFlow.js](https://github.com/tensorflow/tfjs) is Apache-2.0. The npm lockfile pins package integrity. The worker checks the graph and decoded weights at startup. MobileNetV2Mid SHA-256 is `fee38f0bcbad1a223b8301c014bbf78984365aef5ab08fc3289ed4229ab67f0e`. The [Marqo export](https://huggingface.co/kasimtmc/nsfw-image-detection-384-onnx/tree/8a2d1b7d93d38688c6f9a38767c16acd7de4280b) declares Apache-2.0. The benchmark verifies its hash, uses RGB 384×384 bicubic, NCHW scaled to [-1,1] and softmax in NSFW, SFW order.
+[NSFWJS 4.4.0](https://www.npmjs.com/package/nsfwjs/v/4.4.0) ships the two MobileNet models under the package MIT license. [TensorFlow.js](https://github.com/tensorflow/tfjs) is Apache-2.0. The npm lockfile pins package integrity. MobileNetV2Mid SHA-256 is `fee38f0bcbad1a223b8301c014bbf78984365aef5ab08fc3289ed4229ab67f0e`. The [Marqo export](https://huggingface.co/kasimtmc/nsfw-image-detection-384-onnx/tree/8a2d1b7d93d38688c6f9a38767c16acd7de4280b) declares Apache-2.0. The benchmark verifies its hash, uses RGB 384×384 bicubic, NCHW scaled to [-1,1] and softmax in NSFW, SFW order.
 
-The selected worker receives RGB frames over private pipes, composites transparency on white in Go, divides channels by 255, and resizes bilinearly to 224×224 with aligned corners. Output order is Drawing, Hentai, Neutral, Porn, Sexy. Threshold version t1 sums Hentai, Porn and Sexy. At most 0.05 is SFW, at least 0.90 is NSFW, and the rest needs review. Confidence is the larger of the two aggregate scores. Overrides take priority. Errors require review. GIF and video processing use bounded frames, with the highest risk taking precedence. Frame samples cannot guarantee whole-video safety. No label grants rights to store or share any media.
+The MobileNetV2Mid benchmark divides channels by 255 and resizes bilinearly to 224×224 with aligned corners. Output order is Drawing, Hentai, Neutral, Porn, Sexy, and risk sums Hentai, Porn and Sexy.
 
 
 ### Repeatability check
 
-With the installed worker, `FIZZ_MODEL_DIR="/path/to/model" go test -count=1 -v ./internal/classifier` runs real inference. The release check scored 18 synthetic landscapes twice across three aspect ratios, two opacity levels and three brightness settings. All 18 were labeled SFW, with repeat scores within 0.000001. The scenes share one design. This measures repeatability on benign inputs only.
+With the installed worker, `FIZZ_MODEL_DIR="/path/to/model" go test -count=1 -v ./internal/classifier` runs real inference. It scores 18 synthetic landscapes twice across three aspect ratios, two opacity levels and three brightness settings. Repeat scores must match within 0.000001 and none may be labeled SFW. The scenes share one design. This measures repeatability on benign inputs only.
 
-The confidence value is derived from the score, not a calibrated probability of safety. The boundary tests cover both thresholds and reject invalid scores. Tests with a generated video use a simulated late risk signal. Sampled clips cannot automatically clear the SFW gate, and an explicit manual override can still be wrong.
+The confidence value is derived from the score, not a calibrated probability of safety. The boundary tests cover the NSFW threshold and reject invalid scores. Tests with a generated video use a simulated late risk signal. No score can clear the SFW gate, and an explicit manual override can still be wrong.

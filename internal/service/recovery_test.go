@@ -167,6 +167,11 @@ func TestLocalRecovery(t *testing.T) {
 	if call("member", "status", true).Status[0].Classifier != classifier.Version {
 		t.Fatal("installed classifier unavailable")
 	}
+	call("admin", "approve 107 --user member", false)
+	for _, file := range []string{"1", "2"} {
+		call("admin", "label 107 SFW --file "+file, true)
+		call("admin", "label 107 SFW --user member --file "+file, true)
+	}
 	call("admin", "approve 107 --user member", true)
 	call("member", "config delegate --disabled", true)
 	call("admin", "list --user member", false)

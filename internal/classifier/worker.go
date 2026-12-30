@@ -19,7 +19,7 @@ import (
 	"github.com/sweeneyngo/fizz/internal/domain"
 )
 
-const Version = "nsfwjs-4.4.0/mobilenet-v2-mid/t1"
+const Version = "owenelliott/image-safety-classifier-s/t1"
 
 var unavailable = errors.New("local classifier unavailable")
 
@@ -87,6 +87,7 @@ func (w *Worker) stop() {
 }
 func (w *Worker) Close() { w.mu.Lock(); defer w.mu.Unlock(); w.stop() }
 
+// A score alone can never mark media SFW. Only the owner can.
 func decision(p float64) (domain.Result, error) {
 	r := domain.Result{Model: Version, Label: domain.Review}
 	if math.IsNaN(p) || p < 0 || p > 1 {
@@ -94,10 +95,7 @@ func decision(p float64) (domain.Result, error) {
 	}
 	r.Risk = &p
 	r.Confidence = math.Max(p, 1-p)
-	switch {
-	case p <= 0.05:
-		r.Label = domain.Safe
-	case p >= 0.90:
+	if p >= 0.90 {
 		r.Label = domain.Sensitive
 	}
 	return r, nil

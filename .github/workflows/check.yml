@@ -20,7 +20,7 @@ jobs:
       - run: GOOS=darwin GOARCH=arm64 go build -o bin/fizz-mac ./cmd/fizz
       - run: |
           printf 'y\ny\n' | ./setup
-          ./setup admin status | grep 'mobilenet-v2-mid/t1 '
+          ./setup admin status | grep 'image-safety-classifier-s/t1 '
           ./setup member status | grep 'member'
           docker compose -p fizzreview exec -T fizz ffmpeg -v error -f lavfi -i color=green:s=64x64 -frames:v 1 -threads 1 -f image2pipe -c:v png pipe:1 > /tmp/green.png
           ./setup admin import /tmp/green.png | grep 'NSFW score'

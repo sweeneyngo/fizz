@@ -10,7 +10,7 @@ FROM node:24-alpine AS model
 WORKDIR /build
 COPY local/model/package*.json ./
 RUN npm ci --ignore-scripts --no-fund --no-audit
-COPY local/model/*.cjs local/model/tfjs.LICENSE ./
+COPY local/model/*.cjs local/model/onnxruntime.LICENSE ./
 RUN mkdir /model && node build.cjs /model && test "$(node --permission --allow-fs-read=/model /model/worker.cjs </dev/null)" = READY
 
 FROM node:24-alpine

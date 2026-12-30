@@ -83,13 +83,13 @@ func TestImports(t *testing.T) {
 	if len(run(Command{Op: "list", User: "member"}, true).Items) != 0 {
 		t.Fatal("delegate saw imports")
 	}
-	run(Command{Op: "thresholds", ID: "50", Value: "40"}, false)
-	run(Command{Op: "thresholds", ID: "10", Value: "80"}, true)
-	if run(Command{Op: "show", ID: id}, true).Items[0].Files[0].Label != Safe {
-		t.Fatal("pending threshold")
+	run(Command{Op: "thresholds", Value: "50"}, false)
+	run(Command{Op: "thresholds", Value: "80"}, true)
+	if run(Command{Op: "show", ID: id}, true).Items[0].Files[0].Label != Review {
+		t.Fatal("low score labelled without the owner")
 	}
 	run(Command{Op: "label", Value: "NSFW", ID: id}, true)
-	run(Command{Op: "thresholds", ID: "5", Value: "90"}, true)
+	run(Command{Op: "thresholds", Value: "90"}, true)
 	if len(run(Command{Op: "approve", User: "me", All: true, DryRun: true}, true).Items) != 0 {
 		t.Fatal("bulk leak")
 	}

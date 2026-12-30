@@ -7,7 +7,7 @@ state="$HOME/Library/Application Support/FizzLocal"
 mkdir -p "$state"
 tmp=$(mktemp -d "$state/build.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-cp package*.json *.cjs tfjs.LICENSE "$tmp/"
+cp package*.json *.cjs onnxruntime.LICENSE "$tmp/"
 (
  cd "$tmp"
  npm ci --ignore-scripts --no-fund --no-audit

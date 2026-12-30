@@ -93,6 +93,12 @@ func TestLocalImmich(t *testing.T) {
 		if e = u.discover(&u.Feed, model); e != nil {
 			t.Fatal(e)
 		}
+		// The model never chooses SFW, so label the benign fixtures as the owner.
+		for _, id := range []string{"101", "102", "107"} {
+			for n := range u.Queue[id].Files {
+				u.Queue[id].Files[n].Override = Safe
+			}
+		}
 		// Simulate a failed tag readback and reload the persisted queue.
 		u.remote.TagIDs = map[Label]string{Safe: "invalid"}
 		if u.run(u.Queue["101"], u.remote) == nil || u.Uploads != 1 {
@@ -131,7 +137,7 @@ func TestLocalImmich(t *testing.T) {
 			t.Fatal("duplicate")
 		}
 		for _, f := range files {
-			if f.Model != classifier.Version || f.Label != Safe || seen[f.Asset] || !valid(u.remote, u, f, true) {
+			if f.Model != classifier.Version || f.Label != Review || f.Effective() != Safe || seen[f.Asset] || !valid(u.remote, u, f, true) {
 				t.Fatal("owner, tag or membership mismatch")
 			}
 			seen[f.Asset] = true
@@ -144,9 +150,10 @@ func TestLocalImmich(t *testing.T) {
 			t.Fatal("generate clip")
 		}
 		f := Attachment{MIME: "video/mp4", Checksum: providers.Sum(clip), Result: providers.ClassifyVideo(model, clip, 8, 3*time.Second)}
-		if f.Model != classifier.Version || f.Label != Safe {
+		if f.Model != classifier.Version || f.Label != Review {
 			t.Fatal("unexpected video decision", f.Result)
 		}
+		f.Override = Safe
 		if e = transferFile(u.remote, u, &f, clip); e != nil || !f.Verified || seen[f.Asset] {
 			t.Fatal("video verification", e)
 		}

@@ -14,13 +14,13 @@ function read(size) {
 
 async function serve() {
   const predict = await load();
-  predict(new Uint8Array(3), 1, 1);
+  await predict(new Uint8Array(3), 1, 1);
   fs.writeSync(1, 'READY\n');
   for (;;) {
     const header = read(8);
     const w = header.readUInt32BE(0), h = header.readUInt32BE(4);
     if (!w || !h || w > 2048 || h > 2048) throw Error('invalid frame');
-    const score = predict(read(w * h * 3), w, h);
+    const score = await predict(read(w * h * 3), w, h);
     const reply = Buffer.alloc(8);
     reply.writeDoubleBE(score);
     fs.writeSync(1, reply);

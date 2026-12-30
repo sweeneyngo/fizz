@@ -19,9 +19,9 @@ Open Immich with **fizz-admin@example.com** or **fizz-member@example.com**. Run 
 
 ## Exercise the integration
 
-Run `local/fizz admin sync` and `local/fizz admin show 107` to see MobileNetV2Mid scores on a generated landscape PNG and animated GIF. Approve a pending pair with `local/fizz admin approve 107`. Repeat as member. Existing approvals retain their original model and tags. On a fresh queue 101 and 102 share the same bytes. 105 is link-only. Cleanup stays off.
+Run `local/fizz admin sync` and `local/fizz admin show 107` to see model scores on a generated landscape PNG and animated GIF. Label both files with `local/fizz admin label 107 SFW --file 1` and `--file 2`, then approve the pair with `local/fizz admin approve 107`. Repeat as member. Existing approvals retain their original model and tags. On a fresh queue 101 and 102 share the same bytes. 105 is link-only. Cleanup stays off.
 
-The install script uses the npm lockfile to build a local CPU worker. Only the installed bundle and Node executable are needed for inference. Tested on Node 25.9 and npm 11.12. NSFWJS declares Node 22.13.0, so npm warns on the tested version. If the worker is unavailable, items need manual review. Reinstall after changing Node versions and sync again. Review with `local/fizz admin label 104 SFW --file 1` or use `NSFW` if appropriate. Labels alone never approve transfers.
+The install script uses the npm lockfile to build a local CPU worker and downloads the pinned 22.6 MB model from Hugging Face, checking its SHA-256. Only the installed bundle and Node executable are needed for inference. The container uses Node 24. If the worker is unavailable, items need manual review. Reinstall after changing Node versions and sync again. Review with `local/fizz admin label 104 SFW --file 1` or use `NSFW` if appropriate. Labels alone never approve transfers.
 
 With FFmpeg installed, run the additional integration test against the dedicated instance.
 
@@ -144,7 +144,7 @@ Only the local admin can run this pilot. Check your approved X use, permission t
 
 1. Run `local/fizz admin personal x-scan --confirm --json`. This looks up the saved window of up to 20 distinct post IDs. Each standard post plus author costs an estimated 1.5 cents plus a one-cent reserve per lookup for possible identity refresh. Leave budget for reconciliation. The JSON contains private post IDs and temporary attachment handles in Items[].Files[].ID. Keep it local.
 2. For each permitted attachment run `local/fizz admin personal x-import HANDLE --confirm`. This confirms rights and permitted retention for that attachment only. Handles expire after ten minutes, a new scan or restart. Only direct attachments of public current posts qualify. Reposts, quoted posts and unavailable results stay links. Downloads use HTTPS X media hosts without credentials or redirects. An oversized MP4 can fall back to a smaller MP4. Fizz holds no staged original after the command.
-3. For clips over 32 frames Fizz samples at two-second intervals with a 180-frame limit. Longer clips use more widely spaced keyframes based on duration. A sampled clip can trigger NSFW or review. It cannot auto-clear as SFW. Conflicting sensitivity hints, uncertain scores and incomplete scans require review. Files needing review stay links. New uploads require checksum, private membership and label readback. Retry a failed placement or tag with the same handle or scan again. Inspect Immich manually if the initial upload outcome is unknown.
+3. For clips over 32 frames Fizz samples at two-second intervals with a 180-frame limit. Longer clips use more widely spaced keyframes based on duration. A clip can trigger NSFW or review. Fizz never labels media SFW by itself. Lower scores and incomplete scans require review. Files needing review stay links. New uploads require checksum, private membership and label readback. Retry a failed placement or tag with the same handle or scan again. Inspect Immich manually if the initial upload outcome is unknown.
 4. Run `local/fizz admin personal x-reconcile --confirm` promptly after import and regularly while retaining copies. This checks tracked posts even after the queue changes. Lookups consume credits. Review alerts immediately, including failures. Update or remove stale originals in Immich as required by [X policy](https://docs.x.com/developer-terms/policy), then repeat the check. A verified matching trashed asset clears the alert. An inaccessible asset does not. The local 24-hour review target never extends an earlier request deadline.
 
 Use `local/fizz admin personal x-verify --confirm` to check the destination and labels without any X reads. Use `local/fizz admin personal x-long --confirm --json` to reconcile copies and find remaining clips at least six minutes long in the saved window. This mode uses separate post and user lookups to check only relevant authors. Other posts can appear as unknown. It reserves the standard post and user rates plus one cent per request for potential refresh.
@@ -160,7 +160,7 @@ local/fizz admin immich-check
 local/fizz admin import photo.jpg another.png animation.gif clip.mp4
 local/fizz admin list --source manual
 local/fizz admin show ID
-local/fizz admin thresholds 5 90
+local/fizz admin thresholds 90
 local/fizz admin label ID SFW
 local/fizz admin label ID reset
 local/fizz admin rescore ID
@@ -170,7 +170,7 @@ local/fizz admin jobs --watch
 
 Replace ID with the returned item ID. Imports are separate from X, fixture cleanup and delegate access. The client sends original bytes to the configured Fizz server. The private SQLite database holds staged originals **unencrypted** until completion or dismissal. Protect its volume and backups. Linked metadata stays in the queue. Each file is limited to 128 MiB, each owner to 512 MiB staged. JPEG and PNG stills support up to 24 megapixels and 8192 pixels per side. MP4s with an index at the end use an unlinked private temporary file and require FFmpeg with fd support. Scores for GIFs and clips cover up to 32 decoded frames. Longer sequences and unavailable models need manual review. The classifier only considers visuals. Check audio and embedded metadata yourself before sharing.
 
-A matching SHA-256 reuses the item. A similar first frame suggests another import to check, never an automatic merge. Review pending manual scores at or below the first percentage as SFW and at or above the second as NSFW. Values between them need a decision. Threshold changes preserve overrides and queued decisions. Use label with SFW, NSFW or reset. A score is a model estimate, not a guarantee.
+A matching SHA-256 reuses the item. A similar first frame suggests another import to check, never an automatic merge. Pending manual scores at or above the threshold are labeled NSFW. Everything else needs your decision, and only you can choose SFW. Threshold changes preserve overrides and queued decisions. Use label with SFW, NSFW or reset. A score is a model estimate, not a guarantee.
 
 Each approval shares the **original** with the shared Artwork album, including metadata and audio. Use approve instead of queue for immediate transfer with the same flags. One queued job per owner runs each minute with up to three retries after one, two and four minutes. The watcher prints changes and rings the terminal bell. Closing it leaves the server running. Use pause and resume to hold work, cancel ID to stop queued attempts, dismiss ID to release staged bytes, or retry ID with the same album and confirmation flags. Cancellation cannot undo an upload. No bulk approval of manual files. The default fixture server only supports review for imports.
 
