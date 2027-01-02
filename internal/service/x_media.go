@@ -373,14 +373,20 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	if time.Now().After(a.until) {
 		return errors.New("source check expired")
 	}
+	duplicate := func(label Label, message string) error {
+		out.Message = message
+		if a.row != nil {
+			a.row.Label = label
+			setState(a.row, "duplicate", message)
+		}
+		return nil
+	}
 	if v == nil {
 		for _, old := range ledger {
-			if old.Digest == sum {
-				if a.row != nil {
-					setState(a.row, "duplicate", "Already tracked by Fizz")
-				}
-				out.Message = "Duplicate content. Existing copy left unchanged."
-				return nil
+			// The saved record can be out of date. When the owner chose a label,
+			// ask Immich about the file instead.
+			if old.Digest == sum && !(a.override.Confirmed() && p.IsLibrary()) {
+				return duplicate("", "Already uploaded from another post. Nothing was changed.")
 			}
 		}
 		digest := sha1.Sum(data)
@@ -404,11 +410,19 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		return e
 	}
 	if !created && !resumed {
-		if a.row != nil {
-			setState(a.row, "duplicate", "Existing library asset left unchanged")
+		// The owner added this file, or an earlier upload lost its reply. Add
+		// only a label the owner chose, and never replace one already there.
+		if !a.override.Confirmed() {
+			return duplicate("", "Already in Immich. No new copy or tag was added.")
 		}
-		out.Message = "Immich duplicate. Existing tags left unchanged."
-		return nil
+		e := p.Tag(api, v.Asset, v.Checksum, v.Label)
+		if errors.Is(e, contracts.ErrTagConflict) {
+			return duplicate("", "Already in Immich with a different SFW or NSFW tag. Nothing was changed.")
+		}
+		if e != nil {
+			return e
+		}
+		return duplicate(v.Label, fmt.Sprintf("Already in Immich. Tagged as %s.", v.Label))
 	}
 	if e := p.Tag(api, v.Asset, v.Checksum, v.Label); e != nil {
 		return e

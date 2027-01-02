@@ -124,12 +124,28 @@ func (x *X) get(path string, out any) error {
 	if !numeric.MatchString(x.Owner) || x.token.Access == "" {
 		return ErrAuth
 	}
-	if time.Until(x.token.Expires) < 30*time.Second {
-		if e := x.exchange(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {x.token.Refresh}}); e != nil {
+	fresh := time.Until(x.token.Expires) < 30*time.Second
+	if fresh {
+		if e := x.renew(); e != nil {
 			return e
 		}
 	}
 	e := x.call("GET", xBase+path, "", "Authorization", "Bearer "+x.token.Access, nil, out)
+	if e != errUnauthorized || fresh {
+		return e
+	}
+	// X can end an access token early. Only a rejected refresh token ends the
+	// grant, so renew once and repeat the read.
+	if e = x.renew(); e != nil {
+		return e
+	}
+	return x.call("GET", xBase+path, "", "Authorization", "Bearer "+x.token.Access, nil, out)
+}
+func (x *X) renew() error {
+	e := ErrAuth
+	if x.token.Refresh != "" {
+		e = x.exchange(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {x.token.Refresh}})
+	}
 	if e == ErrAuth {
 		x.token = Tokens{}
 	}

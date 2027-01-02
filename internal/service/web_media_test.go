@@ -167,8 +167,8 @@ func TestSourceFailureOnInitialDetails(t *testing.T) {
 		{"expired grant", 400, `{"error":"invalid_grant"}`, true, true},
 		{"temporary token failure", 503, "", true, false},
 		{"unrelated token error", 400, `{"error":"invalid_request"}`, true, false},
-		{"revoked", 401, "", false, true},
-		{"forbidden", 403, "", false, true},
+		{"ended without a refresh token", 401, "", false, true},
+		{"forbidden", 403, "", false, false},
 		{"missing", 404, "", false, false},
 		{"unavailable", 200, `{"errors":[{"resource_id":"1","title":"Not Found Error"}]}`, false, false},
 	} {

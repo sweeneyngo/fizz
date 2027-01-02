@@ -14,6 +14,7 @@ import (
 
 	"github.com/sweeneyngo/fizz/internal/contracts"
 	. "github.com/sweeneyngo/fizz/internal/domain"
+	"github.com/sweeneyngo/fizz/internal/providers"
 )
 
 // One liked photo that X marks as sensitive, and a library that holds at most
@@ -25,7 +26,7 @@ type photoLibrary struct {
 	full, reduced      []byte
 	stored             []byte
 	tag                Label
-	failTag            bool
+	failTag, loseReply bool
 	uploads, downloads int
 }
 
@@ -65,8 +66,15 @@ func newPhotoLibrary(t *testing.T) *photoLibrary {
 			if e != nil {
 				t.Fatal(e)
 			}
-			l.stored, _ = io.ReadAll(file)
+			data, _ := io.ReadAll(file)
+			if bytes.Equal(l.stored, data) {
+				return 200, `{"id":"new","status":"duplicate"}`
+			}
+			l.stored = data
 			l.uploads++
+			if l.loseReply {
+				return 502, ""
+			}
 			return 201, `{"id":"new","status":"created"}`
 		case "GET /api/assets/new":
 			sum := sha1.Sum(l.stored)
@@ -180,5 +188,78 @@ func TestReducedUploadFinishes(t *testing.T) {
 	l.run(Command{Value: "retry", ID: l.id}, true)
 	if l.uploads != 1 || l.downloads != 1 || l.tag != Safe || !bytes.Equal(l.stored, l.reduced) || l.state() != "imported" {
 		t.Fatal("earlier upload did not finish", l.uploads, l.downloads, l.tag)
+	}
+}
+
+// Immich already holds the file, or saved it and its reply was lost. Apply the
+// label the owner chose, but never replace one that is already there.
+func TestDuplicateTag(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		lost          bool
+		existing, tag Label
+	}{
+		{"untagged", "Already in Immich. Tagged as SFW.", false, "", Safe},
+		{"same tag", "Already in Immich. Tagged as SFW.", false, Safe, Safe},
+		{"other tag", "Already in Immich with a different SFW or NSFW tag. Nothing was changed.", false, Sensitive, Sensitive},
+		{"lost reply", "Already in Immich. Tagged as SFW.", true, "", Safe},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newPhotoLibrary(t)
+			l.tag = tc.existing
+			cmd := Command{Value: "resolve", ID: l.id, Label: Safe}
+			uploads := 0
+			if tc.lost {
+				l.loseReply = true
+				l.run(cmd, false)
+				if l.state() != "failed" {
+					t.Fatal("expected a failed save")
+				}
+				cmd = Command{Value: "retry", ID: l.id}
+				uploads = 1
+			} else {
+				l.stored = l.full
+			}
+			out := l.run(cmd, true)
+			row := l.run(Command{Value: "detail", ID: l.id}, true).History.Rows[0]
+			if out.Message != tc.message || row.Reason != tc.message || row.State != "duplicate" || l.tag != tc.tag || l.uploads != uploads {
+				t.Fatal(out.Message, row.State, row.Reason, l.tag, l.uploads)
+			}
+			if want := tc.tag == Safe; (row.Label == Safe) != want || (row.Label == "") == want {
+				t.Fatal("history shows the wrong label", row.Label)
+			}
+		})
+	}
+}
+
+// Another post brought the same file first. Its saved record may be wrong by
+// now, or its tag may never have finished.
+func TestSameFileFromAnotherPost(t *testing.T) {
+	for _, tagged := range []bool{true, false} {
+		l := newPhotoLibrary(t)
+		l.stored = l.full
+		sum := sha1.Sum(l.full)
+		tx, _ := l.s.db.Begin()
+		if l.s.x.write(tx, "media:admin", copyLedger{"2/3_9": {
+			Direct: true, XOwner: "11", Post: "2", Key: "3_9", Author: "4", Owner: "owner", Origin: "https://test.invalid", Asset: "new",
+			Digest: providers.Sum(l.full), Checksum: base64.StdEncoding.EncodeToString(sum[:]), Label: Sensitive, Verified: tagged,
+		}}) != nil || tx.Commit() != nil {
+			t.Fatal("seed")
+		}
+		out := l.run(Command{Value: "resolve", ID: l.id, Label: Safe}, true)
+		if out.Message != "Already in Immich. Tagged as SFW." || l.tag != Safe || l.uploads != 0 || l.state() != "duplicate" {
+			t.Fatal(tagged, out.Message, l.tag, l.uploads, l.state())
+		}
+	}
+}
+
+// A label from the classifier alone never changes a file Immich already has.
+func TestDuplicateUnreviewed(t *testing.T) {
+	l := newPhotoLibrary(t)
+	l.s.UseClassifier(testRisk(1))
+	l.stored = l.full
+	out := l.run(Command{Value: "import", ID: l.id}, true)
+	if out.Message != "Already in Immich. No new copy or tag was added." || l.tag != "" || l.uploads != 0 {
+		t.Fatal(out.Message, l.tag, l.uploads)
 	}
 }

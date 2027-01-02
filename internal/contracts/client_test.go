@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -97,8 +98,51 @@ func TestX(t *testing.T) {
 	}
 	status = 401
 	x.RetryAt = time.Time{}
-	if _, _, e = x.Links("likes", ""); e != ErrAuth || x.token.Access != "" {
-		t.Fatal("revocation")
+	if _, _, e = x.Links("likes", ""); !errors.Is(e, ErrDenied) || refreshes != 2 || x.token.Refresh != "fixture-refresh" {
+		t.Fatal("one refusal lost the grant", e)
+	}
+}
+
+// X can refuse one read, end an access token early or end the whole grant.
+// Only the last one disconnects the account.
+func TestRefusedRead(t *testing.T) {
+	const renewed = `{"access_token":"new","refresh_token":"next","expires_in":7200,"scope":"bookmark.read like.read users.read tweet.read offline.access"}`
+	for _, tc := range []struct {
+		name         string
+		read, token  int
+		reply, keeps string
+		want         error
+		calls        int
+	}{
+		{"access ended early", 401, 200, renewed, "next", nil, 4},
+		{"forbidden", 403, 0, "", "first", ErrDenied, 1},
+		{"renewal unavailable", 401, 503, "", "first", ErrProvider, 2},
+		{"renewal refused", 401, 403, "", "first", ErrDenied, 2},
+		{"grant ended", 401, 400, `{"error":"invalid_grant"}`, "", ErrAuth, 2},
+		{"refresh token used", 401, 400, `{"error":"invalid_request","error_description":"Value passed for the token was invalid."}`, "", ErrAuth, 2},
+		{"bad request", 401, 400, `{"error":"invalid_request","error_description":"Missing required parameter."}`, "first", ErrProvider, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			x := X{Owner: "42", ClientID: "test", Save: func(Tokens) error { return nil }}
+			x.Restore(Tokens{Access: "old", Refresh: "first", Expires: time.Now().Add(time.Hour)})
+			x.Transport = fake(func(r *http.Request) (int, string) {
+				calls++
+				switch {
+				case r.URL.Path == "/2/oauth2/token":
+					return tc.token, tc.reply
+				case r.Header.Get("Authorization") == "Bearer old":
+					return tc.read, ""
+				case r.URL.Path == "/2/users/me":
+					return 200, `{"data":{"id":"42"}}`
+				}
+				return 200, `{"data":[{"id":"9"}],"meta":{}}`
+			})
+			ids, _, e := x.Links("likes", "")
+			if !errors.Is(e, tc.want) || (e == nil) != (len(ids) == 1) || x.token.Refresh != tc.keeps || calls != tc.calls {
+				t.Fatal(e, ids, x.token.Refresh, calls)
+			}
+		})
 	}
 }
 func TestImmich(t *testing.T) {

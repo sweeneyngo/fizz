@@ -10,7 +10,7 @@ import (
 
 type labelTag struct{ ID, Value string }
 
-var tagConflict = errors.New("conflicting Immich label, existing tags left unchanged")
+var ErrTagConflict = errors.New("conflicting Immich label, existing tags left unchanged")
 
 // Recheck the original checksum, owner and private album before changing
 // an asset-wide tag. Never remove an existing label or rename a user's tag.
@@ -42,7 +42,7 @@ func (p *Personal) VerifyLabel(c *Client, asset, checksum string, want domain.La
 			continue
 		}
 		if v != want {
-			return false, tagConflict
+			return false, ErrTagConflict
 		}
 		found = true
 	}

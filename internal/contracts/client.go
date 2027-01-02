@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,6 +22,10 @@ var (
 	ErrRate     = errors.New("provider rate limited")
 	id          = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 )
+
+// ErrDenied is one refused request. It says nothing about the saved grant.
+var ErrDenied = errors.New("provider refused this request")
+var errUnauthorized = fmt.Errorf("%w (HTTP 401)", ErrDenied)
 
 type Client struct {
 	Transport http.RoundTripper
@@ -57,10 +63,13 @@ func (c *Client) do(method, endpoint, kind, header, key string, body io.Reader, 
 		// when the token endpoint explicitly identifies it as invalid.
 		if method == http.MethodPost && endpoint == xBase+"/oauth2/token" {
 			var failure struct {
-				Error string `json:"error"`
+				Error       string `json:"error"`
+				Description string `json:"error_description"`
 			}
 			data, err := io.ReadAll(io.LimitReader(res.Body, 8193))
-			if err == nil && len(data) <= 8192 && json.Unmarshal(data, &failure) == nil && failure.Error == "invalid_grant" {
+			// X reports a used or revoked refresh token as an invalid request.
+			if err == nil && len(data) <= 8192 && json.Unmarshal(data, &failure) == nil &&
+				(failure.Error == "invalid_grant" || failure.Error == "invalid_request" && strings.HasPrefix(failure.Description, "Value passed for the token was invalid")) {
 				return ErrAuth
 			}
 		}
@@ -68,8 +77,10 @@ func (c *Client) do(method, endpoint, kind, header, key string, body io.Reader, 
 		return ErrTooLarge
 	case 402:
 		return ErrCredits
-	case 401, 403:
-		return ErrAuth
+	case 401:
+		return errUnauthorized
+	case 403:
+		return ErrDenied
 	case 429:
 		delay := time.Minute
 		if n, e := strconv.Atoi(res.Header.Get("Retry-After")); e == nil && n > 0 && n <= 86400 {
