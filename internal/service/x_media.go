@@ -373,17 +373,20 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	if time.Now().After(a.until) {
 		return errors.New("source check expired")
 	}
+	duplicate := func(label Label, message string) error {
+		out.Message = message
+		if a.row != nil {
+			a.row.Label = label
+			setState(a.row, "duplicate", message)
+		}
+		return nil
+	}
 	if v == nil {
 		for _, old := range ledger {
-			if old.Digest == sum {
-				out.Message = "Already uploaded from another post, but its tag isn’t finished. Retry that item."
-				if old.Verified {
-					out.Message = fmt.Sprintf("Already in Immich as %s. Nothing was changed.", old.Label)
-				}
-				if a.row != nil {
-					setState(a.row, "duplicate", out.Message)
-				}
-				return nil
+			// The saved record can be out of date. When the owner chose a label,
+			// ask Immich about the file instead.
+			if old.Digest == sum && !(a.override.Confirmed() && p.IsLibrary()) {
+				return duplicate("", "Already uploaded from another post. Nothing was changed.")
 			}
 		}
 		digest := sha1.Sum(data)
@@ -409,24 +412,17 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	if !created && !resumed {
 		// The owner added this file, or an earlier upload lost its reply. Add
 		// only a label the owner chose, and never replace one already there.
-		out.Message = "Already in Immich. No new copy or tag was added."
-		if a.override.Confirmed() {
-			e := p.Tag(api, v.Asset, v.Checksum, v.Label)
-			if errors.Is(e, contracts.ErrTagConflict) {
-				out.Message = "Already in Immich with a different SFW or NSFW tag. Nothing was changed."
-			} else if e != nil {
-				return e
-			} else {
-				out.Message = fmt.Sprintf("Already in Immich. Tagged as %s.", v.Label)
-				if a.row != nil {
-					a.row.Label = v.Label
-				}
-			}
+		if !a.override.Confirmed() {
+			return duplicate("", "Already in Immich. No new copy or tag was added.")
 		}
-		if a.row != nil {
-			setState(a.row, "duplicate", out.Message)
+		e := p.Tag(api, v.Asset, v.Checksum, v.Label)
+		if errors.Is(e, contracts.ErrTagConflict) {
+			return duplicate("", "Already in Immich with a different SFW or NSFW tag. Nothing was changed.")
 		}
-		return nil
+		if e != nil {
+			return e
+		}
+		return duplicate(v.Label, fmt.Sprintf("Already in Immich. Tagged as %s.", v.Label))
 	}
 	if e := p.Tag(api, v.Asset, v.Checksum, v.Label); e != nil {
 		return e
