@@ -331,6 +331,7 @@ ${Array.from({ length: 29 }, (_, i) => `<path transform="translate(0 ${i * 5})" 
 </g></svg>`;
 const count = (rows) => new Set(rows.map((r) => r.Post)).size;
 let limit = 50;
+let position = 0;
 let listView = false;
 const pager = document.createElement("div");
 pager.className = "pager";
@@ -384,7 +385,13 @@ function render() {
   );
   const filtered = Boolean(source || state);
   const single = page === 0 && !listView && !filtered && list.length > 0;
-  const index = Math.max(0, list.findIndex((r) => r.ID === selected?.ID));
+  const found = list.findIndex((r) => r.ID === selected?.ID);
+  // A saved or skipped item leaves the queue. Stay in place so the next tap
+  // labels the item after it, not the first one.
+  const index = found < 0 && selected
+    ? Math.max(0, Math.min(position, list.length - 1))
+    : Math.max(0, found);
+  position = index;
   selected = list[index];
   if (!single) limit = Math.max(limit, index + 1);
   const shown = single ? [selected] : list.slice(0, limit);
@@ -427,8 +434,9 @@ function render() {
         const Nearby = list.filter(r => r !== row && r.State === "indexed").slice(0, 4).map(r => r.ID);
         await api("hydrate", { ID: row.ID, Nearby });
         snap = await api("read");
-        selected = snap.History.Rows.find(r => r.Post === row.Post && snap.Queued[r.ID]);
-        if (selected?.State === "indexed") throw new Error("Couldn’t load post details. Try again later.");
+        const loaded = snap.History.Rows.find(r => r.Post === row.Post && snap.Queued[r.ID]);
+        selected = loaded || row;
+        if (loaded?.State === "indexed") throw new Error("Couldn’t load post details. Try again later.");
         render();
       });
     }, 0);

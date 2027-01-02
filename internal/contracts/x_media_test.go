@@ -110,3 +110,31 @@ func TestNoPosterFallback(t *testing.T) {
 		t.Error("oversized poster")
 	}
 }
+
+func TestPhotoSize(t *testing.T) {
+	for _, tc := range []struct {
+		name, asked string
+		status      map[string]int
+	}{
+		{"original", "orig", map[string]int{"orig": 200}},
+		{"no original", "orig large", map[string]int{"orig": 404, "large": 200}},
+		{"missing", "orig large", map[string]int{"orig": 404, "large": 404}},
+		{"temporary failure", "orig", map[string]int{"orig": 503}},
+	} {
+		f := XAttachment{Kind: "photo", target: "https://pbs.twimg.com/media/example.jpg"}
+		var asked []string
+		last := 0
+		_, err := f.Download(fake(func(r *http.Request) (int, string) {
+			if r.URL.Host != "pbs.twimg.com" || r.URL.Path != "/media/example.jpg" {
+				t.Error("unexpected photo URL", r.URL)
+			}
+			size := r.URL.Query().Get("name")
+			asked = append(asked, size)
+			last = tc.status[size]
+			return last, string(providers.Fixture("landscape"))
+		}))
+		if strings.Join(asked, " ") != tc.asked || (err == nil) != (last == 200) {
+			t.Error(tc.name, asked, err)
+		}
+	}
+}
