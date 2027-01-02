@@ -314,9 +314,14 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	}
 	var data []byte
 	var e error
-	if a.row != nil {
+	if v != nil {
+		data = s.x.reducedPhoto(u.tx, a.owner, a.post.ID, a.file, v.Digest)
+	}
+	switch {
+	case data != nil:
+	case a.row != nil:
 		data, e = s.x.savedMedia(u.tx, a.owner, a.post.ID, a.file, false)
-	} else {
+	default:
 		data, e = a.file.Download(s.x.transport)
 	}
 	if e != nil {
@@ -336,7 +341,9 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		if a.digests != nil {
 			a.digests[a.row.ID] = sum
 		}
-		if previous != "" && previous != sum {
+		// The full-size version of a photo reviewed at X's reduced size is not
+		// a changed attachment.
+		if previous != "" && previous != sum && s.x.reducedPhoto(u.tx, a.owner, a.post.ID, a.file, previous) == nil {
 			a.row.Override = ""
 			setState(a.row, "review", "Attachment changed. Review again.")
 			return nil
@@ -413,11 +420,12 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	return nil
 }
 
+// X's sensitivity flag is only a hint. It never overrides the owner's label.
 func sourceState(v *xCopy, p contracts.XPost) string {
 	if p.State != "public" {
 		return p.State
 	}
-	if p.Author != v.Author || p.Sensitive && v.Label == Safe {
+	if p.Author != v.Author {
 		return "changed"
 	}
 	for _, f := range p.Files {

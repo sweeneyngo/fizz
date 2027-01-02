@@ -96,6 +96,15 @@ func (x *X) exchange(form url.Values) error {
 		return ErrAuth
 	}
 	t := Tokens{r.Access, r.Refresh, time.Now().Add(time.Duration(r.Expires) * time.Second)}
+	// X replaces the old refresh token as soon as it issues this one. Keep the
+	// new grant before the identity check, which can fail for lack of credits
+	// or an outage. A renewal stays with the account that first signed in.
+	if form.Get("grant_type") == "refresh_token" {
+		if x.Save(t) != nil {
+			return ErrAuth
+		}
+		x.token = t
+	}
 	var me struct{ Data struct{ ID string } }
 	if e := x.call("GET", xBase+"/users/me", "", "Authorization", "Bearer "+t.Access, nil, &me); e != nil {
 		return e

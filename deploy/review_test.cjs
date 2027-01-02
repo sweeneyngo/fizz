@@ -15,6 +15,7 @@ async function check(browser, width, height) {
   const empty = Array.from({length:5}, (_,i) => ({...rows[0],ID:"plain"+i,Post:String(200+i)}));
   rows.unshift(...empty);
   const requests = [], errors = [];
+  let leaves = false;
   const legacy = rows[rows.length - 1];
   const restored = Object.assign(rows.at(-2), {State:"imported", CurrentSources:"", Destination:"library", Label:"SFW"});
   page.on("pageerror", error => errors.push(error.message));
@@ -51,6 +52,7 @@ async function check(browser, width, height) {
       const action = requests.filter(r => r.Op === "prepare").at(-1);
       if (action.Action === "preview") return route.fulfill({contentType:"image/png",
         body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")});
+      if (leaves) rows.splice(rows.findIndex(r => r.ID === action.ID), 1);
       if (action.Label === "NSFW") return route.fulfill({status:400, contentType:"text/plain",body:"Couldn’t finish saving to Immich."});
       return route.fulfill({json:{message:"Saved to Immich as SFW."}});
     }
@@ -166,6 +168,15 @@ async function check(browser, width, height) {
   assert.ok(await focused(button("Cancel")));
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({state:"hidden"});
+  // A saved or skipped item leaves the queue. The item after it takes its place.
+  leaves = true;
+  await page.goto("https://sample.invalid/fizz/");
+  for (let i = 0; i < 3; i++) await button("Next item").click();
+  for (const name of ["Import as SFW", "Skip item"]) {
+    const next = rows[4].Post;
+    await button(name).click();
+    await page.locator(`.source-link[href$="/${next}"]`).waitFor();
+  }
   assert.deepEqual(errors, []);
   await page.close();
 }

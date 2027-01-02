@@ -96,6 +96,27 @@ func mediaKey(owner, id, file string, thumb bool) string {
 	return cardKey(owner, id) + ":" + kind + ":" + providers.Sum([]byte(file))
 }
 
+// Earlier versions saved X's reduced copy of each photo as its original.
+// Keep full-size photos under their own key so neither replaces the other.
+func originalKey(owner, id string, file contracts.XAttachment) string {
+	if file.Kind == "photo" {
+		return cardKey(owner, id) + ":full:" + providers.Sum([]byte(file.Key))
+	}
+	return mediaKey(owner, id, file.Key, false)
+}
+
+// An upload that began with the reduced copy must finish with the same bytes.
+func (x *liveX) reducedPhoto(tx *sql.Tx, owner, id string, file contracts.XAttachment, sum string) []byte {
+	if file.Kind != "photo" {
+		return nil
+	}
+	data, err := x.localMedia(tx, mediaKey(owner, id, file.Key, false))
+	if err != nil || providers.Sum(data) != sum {
+		return nil
+	}
+	return data
+}
+
 // Backups can only use this local read. A cache miss never calls a provider.
 func (x *liveX) localMedia(tx *sql.Tx, key string) ([]byte, error) {
 	var encrypted []byte
@@ -111,7 +132,10 @@ func (x *liveX) storeMedia(tx *sql.Tx, key string, data []byte) error {
 }
 
 func (x *liveX) savedMedia(tx *sql.Tx, owner, id string, file contracts.XAttachment, thumb bool) ([]byte, error) {
-	key := mediaKey(owner, id, file.Key, thumb)
+	key := originalKey(owner, id, file)
+	if thumb {
+		key = mediaKey(owner, id, file.Key, true)
+	}
 	data, err := x.localMedia(tx, key)
 	if err == nil {
 		return data, nil

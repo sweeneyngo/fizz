@@ -250,9 +250,13 @@ func allowedMedia(raw, kind string) bool {
 }
 
 var errOversize = errors.New("X media exceeds 128 MiB")
+var errNotFound = errors.New("media HTTP 404")
 
 // No OAuth headers, cookies, redirect following or user-supplied URLs.
 func (f XAttachment) Download(t http.RoundTripper) ([]byte, error) {
+	if f.Kind == "photo" {
+		return f.photo(t)
+	}
 	for _, raw := range append([]string{f.target}, f.smaller...) {
 		f.target = raw
 		data, e := f.fetch(t)
@@ -261,6 +265,27 @@ func (f XAttachment) Download(t http.RoundTripper) ([]byte, error) {
 		}
 	}
 	return nil, errOversize
+}
+
+// X serves a reduced copy of a photo unless the URL names a size. Only use
+// the next size when this one doesn't exist, never after a temporary failure.
+func (f XAttachment) photo(t http.RoundTripper) ([]byte, error) {
+	u, e := url.Parse(f.target)
+	if e != nil {
+		return nil, ErrProvider
+	}
+	var data []byte
+	for _, size := range []string{"orig", "large"} {
+		q := u.Query()
+		q.Set("name", size)
+		u.RawQuery = q.Encode()
+		f.target = u.String()
+		data, e = f.fetch(t)
+		if e != errNotFound && e != errOversize {
+			break
+		}
+	}
+	return data, e
 }
 func (f XAttachment) fetch(t http.RoundTripper) ([]byte, error) {
 	if t == nil || !allowedMedia(f.target, f.Kind) {
@@ -290,6 +315,9 @@ func fetchMedia(t http.RoundTripper, raw, kind string, limit int, timeout time.D
 		return nil, ErrProvider
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, errNotFound
+	}
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("media HTTP %d", res.StatusCode)
 	}

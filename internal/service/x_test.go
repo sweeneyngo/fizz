@@ -302,3 +302,65 @@ func TestLongXWindow(t *testing.T) {
 		outage = false
 	}
 }
+
+// X replaces the refresh token on every renewal. An unrelated failure right
+// after it must not leave the database with the token X no longer accepts.
+func TestRenewedGrantSurvivesIdentityFailure(t *testing.T) {
+	for _, status := range []int{402, 503} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			s, e := Open(filepath.Join(t.TempDir(), "renew.db"), false)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer s.Close()
+			if s.EnableX(make([]byte, 32)) != nil || s.Invite("admin", new(bytes.Buffer)) != nil {
+				t.Fatal("setup")
+			}
+			renewals, failing := 0, true
+			s.x.transport = xTransport(func(r *http.Request) (int, string) {
+				switch r.URL.Path {
+				case "/2/oauth2/token":
+					renewals++
+					return 200, `{"access_token":"renewed","refresh_token":"new","expires_in":7200,"scope":"like.read offline.access users.read bookmark.read tweet.read"}`
+				case "/2/users/me":
+					if failing {
+						return status, ""
+					}
+				case "/2/users/42/liked_tweets":
+					if r.Header.Get("Authorization") != "Bearer renewed" {
+						t.Error("used the replaced grant")
+					}
+					return 200, `{"data":[{"id":"1"}],"meta":{}}`
+				}
+				t.Error("unexpected request", r.URL.Path)
+				return 500, ""
+			})
+			tx, _ := s.db.Begin()
+			r := xRecord{Owner: "42", Token: contracts.Tokens{Access: "old", Refresh: "initial"}}
+			if s.x.write(tx, "admin", r) != nil || s.x.write(tx, "client", "test-client") != nil || tx.Commit() != nil {
+				t.Fatal("seed")
+			}
+			attempt := func() error {
+				tx, _ := s.db.Begin()
+				_, e := s.x.command(tx, "admin", Command{Op: "x", User: "admin", Value: "sync", Source: "likes"})
+				if tx.Commit() != nil {
+					t.Fatal("commit")
+				}
+				return e
+			}
+			if attempt() == nil {
+				t.Fatal("expected a failed identity check")
+			}
+			tx, _ = s.db.Begin()
+			e = s.x.read(tx, "admin", &r)
+			tx.Rollback()
+			if e != nil || r.Owner != "42" || r.Token.Access != "renewed" || r.Token.Refresh != "new" {
+				t.Fatal("lost the renewed grant", e)
+			}
+			failing = false
+			if e := attempt(); e != nil || renewals != 1 {
+				t.Fatal("connection did not recover", e, renewals)
+			}
+		})
+	}
+}
