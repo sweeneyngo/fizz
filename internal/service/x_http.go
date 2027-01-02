@@ -104,27 +104,32 @@ func (s *Server) finishX(f *authorization, state, code string) error {
 	if tx.QueryRow("SELECT session FROM users WHERE name=? AND expires>unixepoch() AND coalesce(json_extract(CAST(data AS TEXT),'$.Paused'),0)=0", f.user).Scan(&current) != nil || !bytes.Equal(current, f.session) {
 		return contracts.ErrAuth
 	}
+	return s.saveGrant(tx, f.user, f.client, state, code, 0)
+}
+
+// Record the attempt even when it fails. Only a verified owner replaces a grant.
+func (s *Server) saveGrant(tx *sql.Tx, user string, client *contracts.X, state, code string, budget int) error {
 	var record xRecord
-	if e = s.x.read(tx, f.user, &record); e != nil && e != sql.ErrNoRows {
+	if e := s.x.read(tx, user, &record); e != nil && e != sql.ErrNoRows {
 		return internal
 	}
 	record.Budget.rollover(time.Now())
-	if record.Budget.ReservedCents >= record.monthly() {
+	if record.Budget.ReservedCents >= max(budget, record.monthly()) {
 		return exhausted
 	}
 	if time.Now().Before(record.RetryAt) {
 		return contracts.ErrRate
 	}
 	record.Budget.reserve("Authorization", 1, time.Now())
-	f.client.Observe = record.Budget.observe
-	f.client.Save = func(t contracts.Tokens) error {
-		record.Owner = f.client.Owner
+	client.Observe = record.Budget.observe
+	client.Save = func(t contracts.Tokens) error {
+		record.Owner = client.Owner
 		record.Token = t
-		return s.x.write(tx, f.user, &record)
+		return s.x.write(tx, user, &record)
 	}
-	if e = f.client.Callback(state, code); e != nil {
-		record.RetryAt = f.client.RetryAt
-		if s.x.write(tx, f.user, &record) != nil || tx.Commit() != nil {
+	if e := client.Callback(state, code); e != nil {
+		record.RetryAt = client.RetryAt
+		if s.x.write(tx, user, &record) != nil || tx.Commit() != nil {
 			return internal
 		}
 		return e

@@ -129,7 +129,7 @@ func BackupOwner(dbPath, keyPath, recoveryPath, out string) (BackupInfo, error) 
 	if e != nil {
 		return empty, e
 	}
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&" + waitForLock}
 	db, e := sql.Open("sqlite", uri.String())
 	if e != nil {
 		return empty, e

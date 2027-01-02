@@ -376,10 +376,13 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 	if v == nil {
 		for _, old := range ledger {
 			if old.Digest == sum {
-				if a.row != nil {
-					setState(a.row, "duplicate", "Already tracked by Fizz")
+				out.Message = "Already uploaded from another post, but its tag isn’t finished. Retry that item."
+				if old.Verified {
+					out.Message = fmt.Sprintf("Already in Immich as %s. Nothing was changed.", old.Label)
 				}
-				out.Message = "Duplicate content. Existing copy left unchanged."
+				if a.row != nil {
+					setState(a.row, "duplicate", out.Message)
+				}
 				return nil
 			}
 		}
@@ -404,10 +407,25 @@ func (s *Server) copyX(u *Account, out *Response, ledger copyLedger, p *contract
 		return e
 	}
 	if !created && !resumed {
-		if a.row != nil {
-			setState(a.row, "duplicate", "Existing library asset left unchanged")
+		// The owner added this file, or an earlier upload lost its reply. Add
+		// only a label the owner chose, and never replace one already there.
+		out.Message = "Already in Immich. No new copy or tag was added."
+		if a.override.Confirmed() {
+			e := p.Tag(api, v.Asset, v.Checksum, v.Label)
+			if errors.Is(e, contracts.ErrTagConflict) {
+				out.Message = "Already in Immich with a different SFW or NSFW tag. Nothing was changed."
+			} else if e != nil {
+				return e
+			} else {
+				out.Message = fmt.Sprintf("Already in Immich. Tagged as %s.", v.Label)
+				if a.row != nil {
+					a.row.Label = v.Label
+				}
+			}
 		}
-		out.Message = "Immich duplicate. Existing tags left unchanged."
+		if a.row != nil {
+			setState(a.row, "duplicate", out.Message)
+		}
 		return nil
 	}
 	if e := p.Tag(api, v.Asset, v.Checksum, v.Label); e != nil {

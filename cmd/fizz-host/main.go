@@ -71,6 +71,13 @@ func main() {
 		log.Fatal("check restored owner database, key and public HTTPS origin")
 	}
 	defer h.Close()
+	if flag.NArg() == 1 && flag.Arg(0) == "reconnect-x" {
+		if e := h.ReconnectX(os.Stdin, os.Stdout); e != nil {
+			h.Close()
+			log.Fatal(e)
+		}
+		return
+	}
 	if flag.NArg() != 0 {
 		if flag.NArg() != 1 || flag.Arg(0) != "backfill-immich" {
 			log.Fatal("unknown command")

@@ -185,8 +185,7 @@ func (s *Server) historyAction(u *Account, c Command, out *Response, r *xRecord,
 	switch row.State {
 	case "imported":
 		out.Message = "Saved to Immich as " + string(row.Label) + "."
-	case "duplicate":
-		out.Message = "Already in Immich. No new copy was added."
+	case "duplicate": // copyX says whether the label was applied
 	case "review":
 		out.Message = "Check the attachment and choose a label to save it."
 	case "ready":

@@ -31,8 +31,12 @@ type Server struct {
 	model             providers.Classifier
 }
 
+// A backup reads the live database. Let a save and a backup wait for each
+// other. SQLite otherwise fails at once.
+const waitForLock = "_pragma=busy_timeout(10000)"
+
 func Open(path string, faults bool) (*Server, error) {
-	db, e := sql.Open("sqlite", path)
+	db, e := sql.Open("sqlite", path+"?"+waitForLock)
 	if e != nil {
 		return nil, e
 	}
